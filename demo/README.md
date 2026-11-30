@@ -38,13 +38,57 @@ The demo showcases a complete smart factory scenario where:
 
 ### **Setup Instructions**
 
+
 1. **Clone the repository and navigate to the demo directory:**
    ```bash
    git clone https://github.com/Engineering-Research-and-Development/autopilot.git
    cd autopilot/demo
    ```
 
-2. **Start the services with Docker Compose:**
+2.  **Get the node-red docker-compose service**
+   ```yaml
+      services:
+        node-red:
+          image: nodered/node-red:latest
+          environment:
+            - TZ=Europe/Amsterdam
+          ports:
+            - "1880:1880"
+          networks:
+            - node-red-net
+          volumes:
+            - ./nodered_data:/data
+   ```
+
+3. **Create a folder for storing nodered data and get the user**
+   ```bash
+   mkdir nodered_data
+   ls -l 
+   ```
+
+4. **Check the user id of folder's owner (if root, it is 0, if it is your account you can check with the following command)**
+   ```bash
+   id 
+   ```
+
+5. **Add the same folder's owner as running user to nodered**
+   ```yaml
+      services:
+        node-red:
+          image: nodered/node-red:latest
+          user: USER_ID:USER_ID
+          environment:
+            - TZ=Europe/Amsterdam
+          ports:
+            - "1880:1880"
+          networks:
+            - node-red-net
+          volumes:
+            - ./nodered_data:/data
+   ```
+
+
+6. **Start the services with Docker Compose:**
    ```bash
    docker-compose up -d
    ```
@@ -53,11 +97,11 @@ The demo showcases a complete smart factory scenario where:
    - **Node-RED** on port `1880` (UI and flow editor)
    - **Speed Prediction Service** on port `8010` (ML microservice)
 
-3. **Access Node-RED:**
+7. **Access Node-RED:**
    - Open your browser and navigate to: `http://localhost:1880`
    - You'll see the Node-RED flow editor interface
 
-4. **Import the Demo Flow:**
+8. **Import the Demo Flow:**
 
    - Click the **hamburger menu** (☰) in the top-right corner
    - Select **"Import"**
@@ -68,7 +112,7 @@ The demo showcases a complete smart factory scenario where:
 
 Follow this [GUIDE](https://nodered.org/docs/user-guide/editor/workspace/import-export#importing-flows) for more details.
 
-5. **Access the Dashboard UI:**
+9. **Access the Dashboard UI:**
    - Navigate directly to: `http://localhost:1880/autopilot/ui`
    - This opens the AutoPilot Smart Factory Dashboard
 
