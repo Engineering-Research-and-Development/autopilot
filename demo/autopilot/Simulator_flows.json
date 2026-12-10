@@ -1,0 +1,2487 @@
+[
+    {
+        "id": "0f233d339bc86759",
+        "type": "tab",
+        "label": "Production Line",
+        "disabled": false,
+        "info": ""
+    },
+    {
+        "id": "9664e76a0a46d677",
+        "type": "tab",
+        "label": "Status",
+        "disabled": false,
+        "info": "",
+        "env": []
+    },
+    {
+        "id": "b543d5bbd0241339",
+        "type": "pulsar-client",
+        "name": "",
+        "authenticationNodeId": "e55b33114493a02a",
+        "serviceUrl": "pulsar://136.243.156.113:13080",
+        "serviceUrlTypedInput": "str",
+        "operationTimeoutSeconds": "30",
+        "ioThreads": "1",
+        "messageListenerThreads": "1",
+        "concurrentLookupRequest": "50000",
+        "useTls": "false",
+        "tlsTrustCertsFilePath": "",
+        "tlsValidateHostname": "false",
+        "tlsAllowInsecureConnection": "false",
+        "statsIntervalInSeconds": "60",
+        "listenerName": ""
+    },
+    {
+        "id": "e55b33114493a02a",
+        "type": "pulsar-authentication",
+        "name": "admintoken",
+        "authType": "Token",
+        "jwtToken": "eyJhbGciOiJIUzI1NiJ9.eyJzdWIiOiJhZG1pbiJ9.8np05xthLN9N-1mZWNGTKWbq96HB3D6hUi8iHdu6HLs",
+        "oauthType": "",
+        "oauthIssuerUrl": "",
+        "oauthClientId": "",
+        "oauthClientSecret": "",
+        "oauthPrivateKey": "",
+        "oauthAudience": "",
+        "oauthScope": "",
+        "tlsCertificatePath": "",
+        "tlsPrivateKeyPath": ""
+    },
+    {
+        "id": "692937da53ac6765",
+        "type": "comment",
+        "z": "0f233d339bc86759",
+        "name": "===== PRODUCTION LINE: Initial Configuration =====",
+        "info": "",
+        "x": 200,
+        "y": 60,
+        "wires": []
+    },
+    {
+        "id": "b30ce881a6950252",
+        "type": "function",
+        "z": "0f233d339bc86759",
+        "name": "🔧 Global Config & Init",
+        "func": "if (!global.get('initialized')) {\n    global.set('initialized', true);\n\n    global.set('q_load_out',   []);\n    global.set('q_pallet_out', []);\n    global.set('q_robot_out',  []);\n    global.set('q_camera_out', []);\n    global.set('q_watch_out',  []);\n\n    global.set('status_load',       'idle');\n    global.set('status_loadpallet', 'idle');\n    global.set('status_robot',      'idle');\n    global.set('status_camera',     'idle');\n    global.set('status_watch',      'idle');\n    global.set('status_label',      'idle');\n\n    global.set('lock_load',       false);\n    global.set('lock_loadpallet', false);\n    global.set('lock_robot',      false);\n    global.set('lock_camera',     false);\n    global.set('lock_watch',      false);\n    global.set('lock_label',      false);\n\n    global.set('ts_blocked_load',    null);\n    global.set('ts_blocked_robot',   null);\n    global.set('ts_starving_robot',  null);\n\n    global.set('package_counter', 0);\n    global.set('pallet_counter',  0);\n    global.set('n_scrap',  0);\n    global.set('n_good',   0);\n    global.set('ready_pallets',  10);\n    global.set('loaded_pallets', 0);\n\n    global.set('energy_load_kwh',   0);\n    global.set('energy_pallet_kwh', 0);\n    global.set('energy_robot_kwh',  0);\n\n    global.set('config', {\n        load_speed:          5,\n        pallet_speed:        10,\n        robot_speed:         4,\n        max_queue_size:      20,\n        ready_packages:      500,\n        pulsar_url:          'http://broker:9553',\n    });\n\n    node.warn('✅ Global state initialized (v6)');\n}\nreturn msg;",
+        "outputs": 1,
+        "timeout": "",
+        "noerr": 0,
+        "initialize": "",
+        "finalize": "",
+        "libs": [],
+        "x": 380,
+        "y": 120,
+        "wires": [
+            [
+                "ae26b5bf54bd1644"
+            ]
+        ]
+    },
+    {
+        "id": "ae26b5bf54bd1644",
+        "type": "debug",
+        "z": "0f233d339bc86759",
+        "name": "init log",
+        "active": false,
+        "tosidebar": true,
+        "console": false,
+        "tostatus": false,
+        "complete": "payload",
+        "targetType": "msg",
+        "statusVal": "",
+        "statusType": "auto",
+        "x": 570,
+        "y": 120,
+        "wires": []
+    },
+    {
+        "id": "3316f8c059fb2aa9",
+        "type": "comment",
+        "z": "0f233d339bc86759",
+        "name": "===== Auto-Unlocker: Unlocks queues when unlocking condition is met =====",
+        "info": "",
+        "x": 270,
+        "y": 220,
+        "wires": []
+    },
+    {
+        "id": "6039adcbb49085e5",
+        "type": "inject",
+        "z": "0f233d339bc86759",
+        "name": "⏱ Watchdog (3s)",
+        "props": [
+            {
+                "p": "payload"
+            }
+        ],
+        "repeat": "3",
+        "crontab": "",
+        "once": false,
+        "topic": "",
+        "payload": "",
+        "payloadType": "date",
+        "x": 160,
+        "y": 280,
+        "wires": [
+            [
+                "932b1809900534d5"
+            ]
+        ]
+    },
+    {
+        "id": "932b1809900534d5",
+        "type": "function",
+        "z": "0f233d339bc86759",
+        "name": "🔓 Auto-Unlock Watchdog",
+        "func": "const cfg       = global.get('config') || {};\nconst threshold = cfg.max_queue_size \n\nconst qLoad   = (global.get('q_load_out')   || []).length;\nconst qPallet = (global.get('q_pallet_out') || []).length;\nconst qRobot  = (global.get('q_robot_out')  || []).length;\nconst qCamera = (global.get('q_camera_out') || []).length;\nconst qWatch  = (global.get('q_watch_out')  || []).length;\n\nconst events = [];\n\nif (global.get('lock_load') && qLoad < threshold) {\n    global.set('lock_load', false);\n    global.set('ts_blocked_load', null);\n    events.push({ machine: 'LoadPackage', reason: 'q_load_out=' + qLoad });\n}\nif (global.get('lock_loadpallet') && qPallet < threshold) {\n    global.set('lock_loadpallet', false);\n    events.push({ machine: 'LoadPallets', reason: 'q_pallet_out=' + qPallet });\n}\nif (global.get('lock_robot') && qRobot < threshold) {\n    global.set('lock_robot', false);\n    global.set('ts_blocked_robot', null);\n    events.push({ machine: 'Robot', reason: 'q_robot_out=' + qRobot });\n}\n\n\nif (events.length > 0) {\n    //node.warn('🔓 ' + JSON.stringify(events));\n    msg.payload = { type: 'auto_unlock', events, ts: new Date().toISOString() };\n    return msg;\n}\nreturn null;",
+        "outputs": 1,
+        "timeout": "",
+        "noerr": 0,
+        "initialize": "",
+        "finalize": "",
+        "libs": [],
+        "x": 390,
+        "y": 280,
+        "wires": [
+            [
+                "f79d6d83ee8d69ba"
+            ]
+        ]
+    },
+    {
+        "id": "f79d6d83ee8d69ba",
+        "type": "debug",
+        "z": "0f233d339bc86759",
+        "name": "🔓 Unlock Events",
+        "active": false,
+        "tosidebar": true,
+        "console": false,
+        "complete": "payload",
+        "statusVal": "",
+        "statusType": "auto",
+        "x": 650,
+        "y": 280,
+        "wires": []
+    },
+    {
+        "id": "15b44c7480176848",
+        "type": "comment",
+        "z": "0f233d339bc86759",
+        "name": "===== 1. Load Package: loads an empty package every t0 seconds =====",
+        "info": "",
+        "x": 260,
+        "y": 360,
+        "wires": []
+    },
+    {
+        "id": "8ce04f164d17fe93",
+        "type": "inject",
+        "z": "0f233d339bc86759",
+        "name": "▶ Start Load Timer (once)",
+        "props": [
+            {
+                "p": "payload"
+            }
+        ],
+        "repeat": "",
+        "crontab": "",
+        "once": true,
+        "onceDelay": 1,
+        "topic": "",
+        "payload": "start",
+        "payloadType": "str",
+        "x": 185,
+        "y": 430,
+        "wires": [
+            [
+                "22c1338a2a1a6ad7"
+            ]
+        ]
+    },
+    {
+        "id": "22c1338a2a1a6ad7",
+        "type": "function",
+        "z": "0f233d339bc86759",
+        "name": "⏱ Load Self-Timer",
+        "func": "// Reads load_speed from global config on every cycle.\n// Triggers load_package_fn immediately, then reschedules itself.\n// Changing load_speed via REST takes effect on the next setTimeout fire.\nconst cfg        = global.get('config') || {};\nconst loadSpeed  = Math.max(0.1, cfg.load_speed || 5);  // pkg/min, floor at 0.1\nconst intervalMs = Math.round(60000 / loadSpeed);\n\nawait new Promise(r => setTimeout(r, intervalMs));\n\n// Trigger load logic immediately this cycle\nnode.send([{ payload: Date.now() }, null]);\n\n// Status output so we can see the active interval\nnode.send([null, { payload: {\n    machine:     'LoadTimer',\n    load_speed:  loadSpeed,\n    interval_ms: intervalMs,\n    ts:          new Date().toISOString()\n}}]);\nreturn null;",
+        "outputs": 2,
+        "timeout": "",
+        "noerr": 0,
+        "initialize": "",
+        "finalize": "",
+        "libs": [],
+        "x": 420,
+        "y": 430,
+        "wires": [
+            [
+                "40573dd2e469eb59",
+                "3e2e0c548d250e12"
+            ],
+            [
+                "16e74e27363198ea"
+            ]
+        ]
+    },
+    {
+        "id": "16e74e27363198ea",
+        "type": "debug",
+        "z": "0f233d339bc86759",
+        "name": "Load Timer",
+        "active": false,
+        "tosidebar": true,
+        "console": false,
+        "complete": "payload",
+        "statusVal": "",
+        "statusType": "auto",
+        "x": 670,
+        "y": 480,
+        "wires": []
+    },
+    {
+        "id": "40573dd2e469eb59",
+        "type": "function",
+        "z": "0f233d339bc86759",
+        "name": "📦 Load Package Logic",
+        "func": "const cfg          = global.get('config') || {};\nconst maxQ         = cfg.max_queue_size || 20;\nconst loadSpeed    = Math.max(0.1, cfg.load_speed || 5);\nlet   ready_packages = cfg.ready_packages !== undefined ? cfg.ready_packages : 500;\nlet   pkgCounter   = global.get('package_counter') || 0;\nconst processingMs = Math.round(60000 / loadSpeed);\n\n// ── Energetic consumption (exponential: 1 KWh @ speed=1, 3 KWh @ speed=20) ──\nconst LOAD_E_MIN = 1.0, LOAD_E_MAX = 3.0, LOAD_SPEED_MAX = 20;\nconst loadPowerKw  = LOAD_E_MIN * Math.pow(LOAD_E_MAX / LOAD_E_MIN, (loadSpeed - 1) / (LOAD_SPEED_MAX - 1));\nconst loadEnergyKwh = loadPowerKw * (processingMs / 3600000);   // kW × h\nlet   totalEnergyLoad = (global.get('energy_load_kwh') || 0) + loadEnergyKwh;\nglobal.set('energy_load_kwh', totalEnergyLoad);\n\nif (global.get('lock_load')) {\n    if (!global.get('ts_blocked_load')) global.set('ts_blocked_load', Date.now());\n    const blockedMs = Date.now() - global.get('ts_blocked_load');\n    const qLen = (global.get('q_load_out') || []).length;\n    global.set('status_load', 'blocked');\n    const eventMsg = {\n        payload: null,\n        topic: 'load-package',\n        eventLog: {\n            case_id: \"---\",\n            activity: 'Load Package',\n            machine: 'LoadPackage',\n            duration_ms: processingMs,\n            attributes: {\n                remaining_packages: ready_packages,\n                charger_speed: loadSpeed,\n                machine_status: 'blocked',\n                power_kw: Math.round(loadPowerKw * 1000) / 1000,\n                energy_kwh: Math.round(loadEnergyKwh * 1e6) / 1e6,\n                total_energy_load_kwh: Math.round(totalEnergyLoad * 1000) / 1000,\n            }\n        }\n    };\n    node.send([eventMsg, { payload: { machine: 'LoadPackage', charger_speed: loadSpeed, status: 'blocked', duration_ms: blockedMs, producing_status: 'blocked', q_load_out_size: qLen, ts: new Date().toISOString() }}]);\n    return null;\n}\n\nconst qCheck = (global.get('q_load_out') || []).length;\nif (qCheck >= maxQ) {\n    global.set('lock_load', true);\n    global.set('ts_blocked_load', Date.now());\n    global.set('status_load', 'blocked');\n    const eventMsg = {\n        payload: null,\n        topic: 'load-package',\n        eventLog: {\n            case_id: \"---\",\n            activity: 'Load Package',\n            machine: 'LoadPackage',\n            duration_ms: processingMs,\n            attributes: {\n                remaining_packages: ready_packages,\n                charger_speed: loadSpeed,\n                machine_status: 'blocked',\n                power_kw: Math.round(loadPowerKw * 1000) / 1000,\n                energy_kwh: Math.round(loadEnergyKwh * 1e6) / 1e6,\n                total_energy_load_kwh: Math.round(totalEnergyLoad * 1000) / 1000,\n            }\n        }\n    };\n    node.send([eventMsg, { payload: { machine: 'LoadPackage', charger_speed: loadSpeed, status: 'blocked', duration_ms: 0, producing_status: 'blocked', q_load_out_size: qCheck, ts: new Date().toISOString() }}]);\n    return null;\n}\n\nglobal.set('ts_blocked_load', null);\npkgCounter++;\nready_packages--;\n\nconst tsStart = new Date().toISOString();\nconst tsEnd   = new Date(Date.now() + processingMs).toISOString();\n\nconst pkg = {\n    package_id:     'PKG-' + String(pkgCounter).padStart(5, '0'),\n    ts_created:     tsStart,\n    ts_load_done:   tsEnd,\n    charger_speed:  loadSpeed,\n    machine_status: 'producing',\n    load_power_kw:  Math.round(loadPowerKw * 1000) / 1000,\n    load_energy_kwh: Math.round(loadEnergyKwh * 1e6) / 1e6\n};\n\nconst q = global.get('q_load_out') || [];\nq.push(pkg);\nglobal.set('q_load_out',      q);\nglobal.set('package_counter', pkgCounter);\ncfg.ready_packages = ready_packages;\nglobal.set('config', cfg);\nglobal.set('status_load', 'producing');\n\nconst eventMsg = {\n    payload: pkg,\n    topic:   'load-package',\n    eventLog: {\n        case_id:     pkg.package_id,\n        activity:    'Load Package',\n        machine:     'LoadPackage',\n        ts_start:    tsStart,\n        ts_end:      tsEnd,\n        duration_ms: processingMs,\n        attributes: {\n            remaining_packages: ready_packages,\n            charger_speed:    loadSpeed,\n            machine_status:   'producing',\n            power_kw:         Math.round(loadPowerKw * 1000) / 1000,\n            energy_kwh:       Math.round(loadEnergyKwh * 1e6) / 1e6,\n            total_energy_load_kwh: Math.round(totalEnergyLoad * 1000) / 1000,\n            consumption_note: 'energy for this cycle at speed ' + loadSpeed\n        }\n    }\n};\n\nconst statusMsg = { payload: {\n    machine: 'LoadPackage', status: 'producing',\n    charger_speed: loadSpeed, ready_packages,\n    processing_ms: processingMs,\n    q_load_out_size: q.length, ts: tsStart\n}};\n\nnode.send([eventMsg, statusMsg]);\nnode.status({fill:\"blue\",shape:\"dot\",text: q.length});\nreturn null;",
+        "outputs": 2,
+        "timeout": "",
+        "noerr": 0,
+        "initialize": "",
+        "finalize": "",
+        "libs": [],
+        "x": 690,
+        "y": 440,
+        "wires": [
+            [
+                "e89623727dd5e644",
+                "7af00167e0e666f0"
+            ],
+            [
+                "7af00167e0e666f0",
+                "7111f6cee4baf576"
+            ]
+        ]
+    },
+    {
+        "id": "7af00167e0e666f0",
+        "type": "debug",
+        "z": "0f233d339bc86759",
+        "name": "Load Status",
+        "active": false,
+        "tosidebar": true,
+        "console": false,
+        "complete": "payload",
+        "x": 990,
+        "y": 480,
+        "wires": []
+    },
+    {
+        "id": "a1a6cda7a491da3c",
+        "type": "comment",
+        "z": "0f233d339bc86759",
+        "name": "===== 2. Robot: consumes a package and a pallet to produced a packaged product. Its speed determines package quality (min 90%, max 99%) =====",
+        "info": "",
+        "x": 500,
+        "y": 540,
+        "wires": []
+    },
+    {
+        "id": "b839d1a70a1aa5ad",
+        "type": "inject",
+        "z": "0f233d339bc86759",
+        "name": "▶ Start Robot Timer (once)",
+        "props": [
+            {
+                "p": "payload"
+            }
+        ],
+        "repeat": "",
+        "crontab": "",
+        "once": true,
+        "onceDelay": 1,
+        "topic": "",
+        "payload": "start",
+        "payloadType": "str",
+        "x": 185,
+        "y": 620,
+        "wires": [
+            [
+                "ad5adcc61dd27d28"
+            ]
+        ]
+    },
+    {
+        "id": "ad5adcc61dd27d28",
+        "type": "function",
+        "z": "0f233d339bc86759",
+        "name": "⏱ Robot Self-Timer",
+        "func": "// Reads robot_speed from global config on every cycle.\n// Triggers robot_fn immediately, then reschedules itself.\n// Changing robot_speed via REST takes effect on the next setTimeout fire.\nconst cfg        = global.get('config') || {};\nconst robotSpeed = Math.max(0.1, cfg.robot_speed || 4);  // pcs/min, floor at 0.1\nconst intervalMs = Math.round(60000 / robotSpeed);\n\n\nawait new Promise(r => setTimeout(r, intervalMs));\n\n\n// Trigger robot logic immediately this cycle\nnode.send([{ payload: Date.now() }, null]);\n\n// Status output\nnode.send([null, { payload: {\n    machine:     'RobotTimer',\n    robot_speed: robotSpeed,\n    interval_ms: intervalMs,\n    ts:          new Date().toISOString()\n}}]);\nreturn null;",
+        "outputs": 2,
+        "timeout": "",
+        "noerr": 0,
+        "initialize": "",
+        "finalize": "",
+        "libs": [],
+        "x": 420,
+        "y": 620,
+        "wires": [
+            [
+                "4b292b4beaacefa1",
+                "52234e03b7d96c1b"
+            ],
+            [
+                "ff612035b6ec5750"
+            ]
+        ]
+    },
+    {
+        "id": "ff612035b6ec5750",
+        "type": "debug",
+        "z": "0f233d339bc86759",
+        "name": "Robot Timer",
+        "active": false,
+        "tosidebar": true,
+        "console": false,
+        "complete": "payload",
+        "statusVal": "",
+        "statusType": "auto",
+        "x": 590,
+        "y": 700,
+        "wires": []
+    },
+    {
+        "id": "4b292b4beaacefa1",
+        "type": "function",
+        "z": "0f233d339bc86759",
+        "name": "🤖 Robot Logic (pops q_load_out)",
+        "func": "const cfg          = global.get('config') || {};\nconst maxQ         = cfg.max_queue_size || 20;\nconst robotSpeed   = Math.max(0.1, cfg.robot_speed || 4);\nlet   qIn      = global.get('q_load_out')   || [];\nlet   qPallet  = global.get('q_pallet_out') || [];\nlet   qOut     = global.get('q_robot_out')  || [];\nlet   loadedPallets = global.get('loaded_pallets') || 0;\nconst processingMs  = Math.round(60000 / robotSpeed);\n\n// ── Energetic consumption (exponential: 1 KWh @ speed=1, 10 KWh @ speed=20) ──\nconst ROBOT_E_MIN = 1.0, ROBOT_E_MAX = 10.0, ROBOT_SPEED_MAX = 20;\nconst robotPowerKw   = ROBOT_E_MIN * Math.pow(ROBOT_E_MAX / ROBOT_E_MIN, (robotSpeed - 1) / (ROBOT_SPEED_MAX - 1));\nconst robotEnergyKwh = robotPowerKw * (processingMs / 3600000);   // kW × h\nlet   totalEnergyRobot = (global.get('energy_robot_kwh') || 0) + robotEnergyKwh;\nglobal.set('energy_robot_kwh', totalEnergyRobot);\n\nif (global.get('lock_robot')) {\n    if (!global.get('ts_blocked_robot')) global.set('ts_blocked_robot', Date.now());\n    const blockedMs = Date.now() - global.get('ts_blocked_robot');\n    global.set('status_robot', 'blocked');\n    const eventMsg = {\n        payload: null,\n        topic:   'robot',\n        eventLog: {\n            case_id:     \"---\",\n            activity:    'Robot Processing',\n            machine:     'Robot',\n            duration_ms: processingMs,\n            attributes: {\n                robot_speed:           robotSpeed,\n                machine_status:        \"blocked\",\n                ready_pallets:         qPallet.length,\n                ready_packages:        qIn.length,\n                prepared_packages:     qOut.length,\n                power_kw:              Math.round(robotPowerKw * 1000) / 1000,\n                energy_kwh:            Math.round(robotEnergyKwh * 1e6) / 1e6,\n                total_energy_robot_kwh: Math.round(totalEnergyRobot * 1000) / 1000,\n                consumption_note:      'energy for this cycle at speed ' + robotSpeed\n            }\n        }\n    };\n    node.send([eventMsg, { payload: { machine: 'Robot', robot_speed: robotSpeed, status: 'blocked', producing_status: 'blocked', duration_ms: blockedMs, q_in: qIn.length, q_pallet: qPallet.length, q_out: qOut.length, ts: new Date().toISOString() }}]);\n    return null;\n}\nif (qOut.length >= maxQ) {\n    global.set('lock_robot', true);\n    global.set('ts_blocked_robot', Date.now());\n    global.set('status_robot', 'blocked');\n    const eventMsg = {\n        payload: null,\n        topic:   'robot',\n        eventLog: {\n            case_id:     \"---\",\n            activity:    'Robot Processing',\n            machine:     'Robot',\n            duration_ms: processingMs,\n            attributes: {\n                robot_speed:           robotSpeed,\n                machine_status:        \"blocked\",\n                ready_pallets:         qPallet.length,\n                ready_packages:        qIn.length,\n                prepared_packages:     qOut.length,\n                power_kw:              Math.round(robotPowerKw * 1000) / 1000,\n                energy_kwh:            Math.round(robotEnergyKwh * 1e6) / 1e6,\n                total_energy_robot_kwh: Math.round(totalEnergyRobot * 1000) / 1000,\n                consumption_note:      'energy for this cycle at speed ' + robotSpeed\n            }\n        }\n    };\n    node.send([eventMsg, { payload: { machine: 'Robot', robot_speed: robotSpeed, status: 'blocked', producing_status: 'blocked', duration_ms: 0, q_out: qOut.length, ts: new Date().toISOString() }}]);\n    return null;\n}\n\nif (qIn.length === 0 || qPallet.length === 0) {\n    if (!global.get('ts_starving_robot')) global.set('ts_starving_robot', Date.now());\n    const starvingMs = Date.now() - global.get('ts_starving_robot');\n    const reason = qIn.length === 0 && qPallet.length === 0 ? 'no_packages_no_pallets'\n                 : qIn.length === 0 ? 'no_packages' : 'no_pallets';\n    global.set('status_robot', 'starving');\n    const eventMsg = {\n        payload: null,\n        topic:   'robot',\n        eventLog: {\n            case_id:     \"---\",\n            activity:    'Robot Processing',\n            machine:     'Robot',\n            duration_ms: processingMs,\n            attributes: {\n                robot_speed:           robotSpeed,\n                machine_status:        \"starving\",\n                ready_pallets:         qPallet.length,\n                ready_packages:        qIn.length,\n                prepared_packages:     qOut.length,\n                power_kw:              Math.round(robotPowerKw * 1000) / 1000,\n                energy_kwh:            Math.round(robotEnergyKwh * 1e6) / 1e6,\n                total_energy_robot_kwh: Math.round(totalEnergyRobot * 1000) / 1000,\n                consumption_note:      'energy for this cycle at speed ' + robotSpeed\n            }\n        }\n    };\n    node.send([eventMsg, { payload: { machine: 'Robot', status: 'starving',  robot_speed: robotSpeed, producing_status: 'starving', duration_ms: starvingMs, reason, q_out: qOut.length, q_in: qIn.length, q_pallet: qPallet.length, ts: new Date().toISOString() }}]);\n    return null;\n}\n\nglobal.set('ts_blocked_robot',  null);\nglobal.set('ts_starving_robot', null);\n\nconst pkg    = qIn.shift();\nconst pallet = qPallet.shift();\nloadedPallets++;\nglobal.set('q_load_out',    qIn);\nglobal.set('q_pallet_out',  qPallet);\nglobal.set('loaded_pallets', loadedPallets);\n\nconst minQ = 0.90, maxQuality = 0.99, midSpeed = 10, steepness = 0.3;\nconst quality = minQ + (maxQuality - minQ) / (1 + Math.exp(steepness * (robotSpeed - midSpeed)));\n\nconst tsStart = new Date().toISOString();\nconst tsEnd   = new Date(Date.now() + processingMs).toISOString();\n\npkg.ts_robot_start    = tsStart;\npkg.ts_robot_done     = tsEnd;\npkg.robot_quality_pct = Math.round(quality * 10000) / 100;\npkg.robot_speed       = robotSpeed;\npkg.pallet_id         = pallet.pallet_id;\npkg.robot_power_kw    = Math.round(robotPowerKw * 1000) / 1000;\npkg.robot_energy_kwh  = Math.round(robotEnergyKwh * 1e6) / 1e6;\n\nqOut.push(pkg);\nglobal.set('q_robot_out', qOut);\nglobal.set('status_robot', 'producing');\n\nconst eventMsg = {\n    payload: pkg,\n    topic:   'robot',\n    eventLog: {\n        case_id:     pkg.package_id,\n        activity:    'Robot Processing',\n        machine:     'Robot',\n        ts_start:    tsStart,\n        ts_end:      tsEnd,\n        duration_ms: processingMs,\n        attributes: {\n            robot_speed:           robotSpeed,\n            machine_status:        \"producing\",\n            produced_quality_pct:  pkg.robot_quality_pct,\n            pallet_id:             pallet.pallet_id,\n            ready_pallets:         qPallet.length,\n            ready_packages:        qIn.length,\n            prepared_packages:     qOut.length,\n            power_kw:              Math.round(robotPowerKw * 1000) / 1000,\n            energy_kwh:            Math.round(robotEnergyKwh * 1e6) / 1e6,\n            total_energy_robot_kwh: Math.round(totalEnergyRobot * 1000) / 1000,\n            consumption_note:      'energy for this cycle at speed ' + robotSpeed\n        }\n    }\n};\n\nconst statusMsg = { payload: {\n    machine: 'Robot', status: 'producing',\n    robot_speed: robotSpeed,\n    processing_ms: processingMs,\n    produced_quality_pct: pkg.robot_quality_pct,\n    loaded_pallets: loadedPallets,\n    q_in: qIn.length, q_pallet: qPallet.length, q_out: qOut.length,\n    ts: tsStart\n}};\n\nnode.status({fill:\"green\",shape:\"dot\",text: (qIn.length+1) + '/' + (qPallet.length+1) + '->' + qOut.length});\nnode.send([eventMsg, statusMsg]);\nreturn null;",
+        "outputs": 2,
+        "timeout": "",
+        "noerr": 0,
+        "initialize": "",
+        "finalize": "",
+        "libs": [],
+        "x": 700,
+        "y": 620,
+        "wires": [
+            [
+                "7e78bd26835f892f"
+            ],
+            [
+                "ea1482a4c132183d",
+                "2e92c25f9a7059a8"
+            ]
+        ]
+    },
+    {
+        "id": "ea1482a4c132183d",
+        "type": "debug",
+        "z": "0f233d339bc86759",
+        "name": "Robot Status",
+        "active": false,
+        "tosidebar": true,
+        "console": false,
+        "complete": "payload",
+        "x": 970,
+        "y": 660,
+        "wires": []
+    },
+    {
+        "id": "eac49a9924b46fca",
+        "type": "comment",
+        "z": "0f233d339bc86759",
+        "name": "===== 3. Camera: picks a package from robot and makes first quality check =====",
+        "info": "",
+        "x": 290,
+        "y": 740,
+        "wires": []
+    },
+    {
+        "id": "27221a36fddc5b4e",
+        "type": "inject",
+        "z": "0f233d339bc86759",
+        "name": "⏱ Camera Ticker (5s)",
+        "props": [
+            {
+                "p": "payload"
+            }
+        ],
+        "repeat": "5",
+        "crontab": "",
+        "once": false,
+        "onceDelay": "",
+        "topic": "",
+        "payload": "",
+        "payloadType": "date",
+        "x": 175,
+        "y": 800,
+        "wires": [
+            [
+                "17666438e2fb11e4"
+            ]
+        ]
+    },
+    {
+        "id": "17666438e2fb11e4",
+        "type": "function",
+        "z": "0f233d339bc86759",
+        "name": "📷 Camera Logic (pops q_robot_out)",
+        "func": "const cfg    = global.get('config') || {};\nconst maxQ   = cfg.max_queue_size || 20;\nconst fixedMs = 1000;  // Camera fixed at 1 piece per 20s\nlet   qIn    = global.get('q_robot_out')  || [];\nlet   qOut   = global.get('q_camera_out') || [];\nlet   nScrap = global.get('n_scrap') || 0;\n\nif (global.get('lock_camera')) {\n    global.set('status_camera', 'blocked');\n    node.send([null, null, { payload: { machine: 'Camera', status: 'blocked', ts: new Date().toISOString() }}]);\n    return null;\n}\nif (qOut.length >= maxQ) {\n    global.set('lock_camera', true);\n    global.set('status_camera', 'blocked');\n    node.send([null, null, { payload: { machine: 'Camera', status: 'blocked', q_out: qOut.length, ts: new Date().toISOString() }}]);\n    return null;\n}\nif (qIn.length === 0) {\n    global.set('status_camera', 'starving');\n    node.send([null, null, { payload: { machine: 'Camera', status: 'starving', reason: 'q_robot_out empty', ts: new Date().toISOString() }}]);\n    return null;\n}\n\nconst pkg = qIn.shift();\nglobal.set('q_robot_out', qIn);\nglobal.set('status_camera', 'producing');\n\n//const tsStart = new Date().toISOString();\n//const tsEnd   = new Date(Date.now() + fixedMs).toISOString();\nconst delay_ms = 1000;\nconst start_time = pkg.ts_robot_done;\nconst tsStart = new Date(Date.parse(start_time) + delay_ms).toISOString();\nconst tsEnd = new Date(Date.parse(start_time) + delay_ms + fixedMs).toISOString();\npkg.ts_camera_start = tsStart;\npkg.ts_camera_done  = tsEnd;\n\nconst qualityOk = Math.random() < ((pkg.robot_quality_pct || 95) / 100);\npkg.camera_quality_ok = qualityOk;\n\nconst eventMsg = {\n    payload: pkg,\n    topic:   'camera',\n    eventLog: {\n        case_id: pkg.package_id, activity: 'Camera Inspection', machine: 'Camera',\n        ts_start: tsStart, ts_end: tsEnd, duration_ms: fixedMs,\n        attributes: { quality_ok: qualityOk }\n    }\n};\nconst statusMsg = { payload: { machine: 'Camera', status: qualityOk ? 'producing' : 'scrapping', quality_ok: qualityOk, q_in: qIn.length, q_out: qOut.length, ts: tsStart }};\n\nif (qualityOk) {\n    qOut.push(pkg);\n    global.set('q_camera_out', qOut);\n    node.send([eventMsg, null, statusMsg]);\n} else {\n    nScrap++;\n    global.set('n_scrap', nScrap);\n    pkg.scrap_reason = 'camera_quality_fail';\n    let lp = Math.max(0, (global.get('loaded_pallets') || 0) - 1);\n    global.set('loaded_pallets', lp);\n    node.send([eventMsg, { payload: pkg }, statusMsg]);\n}\nnode.status({ fill: \"blue\", shape: \"dot\", text: qIn.length+1 + \"->\" + qOut.length});\nreturn null;",
+        "outputs": 3,
+        "timeout": "",
+        "noerr": 0,
+        "initialize": "",
+        "finalize": "",
+        "libs": [],
+        "x": 490,
+        "y": 800,
+        "wires": [
+            [
+                "de8f1d02b26d5f81"
+            ],
+            [
+                "fb440428cc78b82f"
+            ],
+            [
+                "1f4bf48b5ca6e750"
+            ]
+        ]
+    },
+    {
+        "id": "1f4bf48b5ca6e750",
+        "type": "debug",
+        "z": "0f233d339bc86759",
+        "name": "Camera Status",
+        "active": false,
+        "tosidebar": true,
+        "console": false,
+        "complete": "payload",
+        "statusVal": "",
+        "statusType": "auto",
+        "x": 820,
+        "y": 800,
+        "wires": []
+    },
+    {
+        "id": "949b1d735a18dde0",
+        "type": "comment",
+        "z": "0f233d339bc86759",
+        "name": "===== 4. Smartwatch: if the first check is passed, makes a second quality check =====",
+        "info": "",
+        "x": 300,
+        "y": 920,
+        "wires": []
+    },
+    {
+        "id": "c894dc19086b8525",
+        "type": "inject",
+        "z": "0f233d339bc86759",
+        "name": "⏱ Smartwatch Ticker (5s)",
+        "props": [
+            {
+                "p": "payload"
+            }
+        ],
+        "repeat": "5",
+        "crontab": "",
+        "once": false,
+        "onceDelay": "",
+        "topic": "",
+        "payload": "",
+        "payloadType": "date",
+        "x": 178,
+        "y": 980,
+        "wires": [
+            [
+                "31e6bb5750ea902e"
+            ]
+        ]
+    },
+    {
+        "id": "31e6bb5750ea902e",
+        "type": "function",
+        "z": "0f233d339bc86759",
+        "name": "⌚ Smartwatch Logic (pops q_camera_out)",
+        "func": "const cfg    = global.get('config') || {};\nconst maxQ   = cfg.max_queue_size || 20;\nconst fixedMs = 1000;\nlet   qIn    = global.get('q_camera_out') || [];\nlet   qOut   = global.get('q_watch_out')  || [];\nlet   nScrap = global.get('n_scrap') || 0;\n\nif (global.get('lock_watch')) {\n    global.set('status_watch', 'blocked');\n    node.send([null, null, { payload: { machine: 'Smartwatch', status: 'blocked', ts: new Date().toISOString() }}]);\n    return null;\n}\nif (qOut.length >= maxQ) {\n    global.set('lock_watch', true);\n    global.set('status_watch', 'blocked');\n    node.send([null, null, { payload: { machine: 'Smartwatch', status: 'blocked', q_out: qOut.length, ts: new Date().toISOString() }}]);\n    return null;\n}\nif (qIn.length === 0) {\n    global.set('status_watch', 'starving');\n    node.send([null, null, { payload: { machine: 'Smartwatch', status: 'starving', reason: 'q_camera_out empty', ts: new Date().toISOString() }}]);\n    return null;\n}\n\nconst pkg = qIn.shift();\nglobal.set('q_camera_out', qIn);\nglobal.set('status_watch', 'producing');\n\nconst delay_ms = 1000;\nconst start_time = pkg.ts_camera_done;\nconst tsStart = new Date(Date.parse(start_time) + delay_ms).toISOString();\nconst tsEnd = new Date(Date.parse(start_time) + delay_ms + fixedMs).toISOString();\npkg.ts_watch_start = tsStart;\npkg.ts_watch_done  = tsEnd;\n\nconst qualityOk = Math.random() < ((pkg.robot_quality_pct || 95) / 100);\npkg.watch_quality_ok = qualityOk;\n\nconst eventMsg = {\n    payload: pkg,\n    topic:   'smartwatch',\n    eventLog: {\n        case_id: pkg.package_id, activity: 'Smartwatch Inspection', machine: 'Smartwatch',\n        ts_start: tsStart, ts_end: tsEnd, duration_ms: fixedMs,\n        attributes: { quality_ok: qualityOk }\n    }\n};\nconst statusMsg = { payload: { machine: 'Smartwatch', status: qualityOk ? 'producing' : 'scrapping', quality_ok: qualityOk, q_in: qIn.length, q_out: qOut.length, ts: tsStart }};\n\nif (qualityOk) {\n    qOut.push(pkg);\n    global.set('q_watch_out', qOut);\n    node.send([eventMsg, null, statusMsg]);\n} else {\n    nScrap++;\n    global.set('n_scrap', nScrap);\n    pkg.scrap_reason = 'smartwatch_quality_fail';\n    let lp = Math.max(0, (global.get('loaded_pallets') || 0) - 1);\n    global.set('loaded_pallets', lp);\n    node.send([eventMsg, { payload: pkg }, statusMsg]);\n}\nnode.status({fill:\"blue\",shape:\"dot\",text: qIn.length+1 + \"->\" + qOut.length});\nreturn null;",
+        "outputs": 3,
+        "timeout": "",
+        "noerr": 0,
+        "initialize": "",
+        "finalize": "",
+        "libs": [],
+        "x": 510,
+        "y": 980,
+        "wires": [
+            [
+                "1434bbee903fa4a5"
+            ],
+            [
+                "fb440428cc78b82f"
+            ],
+            [
+                "4dd64af064955228"
+            ]
+        ]
+    },
+    {
+        "id": "4dd64af064955228",
+        "type": "debug",
+        "z": "0f233d339bc86759",
+        "name": "Watch Status",
+        "active": false,
+        "tosidebar": true,
+        "console": false,
+        "complete": "payload",
+        "x": 810,
+        "y": 980,
+        "wires": []
+    },
+    {
+        "id": "0c45e21c0d644fca",
+        "type": "comment",
+        "z": "0f233d339bc86759",
+        "name": "===== 5. Labeler: if second quality check is passed, makes last quality check =====",
+        "info": "",
+        "x": 290,
+        "y": 1100,
+        "wires": []
+    },
+    {
+        "id": "a1478e082212298e",
+        "type": "inject",
+        "z": "0f233d339bc86759",
+        "name": "⏱ Labeler Ticker (5s)",
+        "props": [
+            {
+                "p": "payload"
+            }
+        ],
+        "repeat": "5",
+        "crontab": "",
+        "once": false,
+        "onceDelay": "",
+        "topic": "",
+        "payload": "",
+        "payloadType": "date",
+        "x": 162,
+        "y": 1160,
+        "wires": [
+            [
+                "f226f21e482249f4"
+            ]
+        ]
+    },
+    {
+        "id": "f226f21e482249f4",
+        "type": "function",
+        "z": "0f233d339bc86759",
+        "name": "🏷️ Labeler Logic (pops q_watch_out)",
+        "func": "const cfg    = global.get('config') || {};\nconst fixedMs = 1000;\nlet   qIn    = global.get('q_watch_out') || [];\nlet   nScrap = global.get('n_scrap') || 0;\nlet   nGood  = global.get('n_good')  || 0;\n\nif (global.get('lock_label')) {\n    global.set('status_label', 'blocked');\n    node.send([null, null, null, { payload: { machine: 'Labeler', status: 'blocked', ts: new Date().toISOString() }}]);\n    return null;\n}\nif (qIn.length === 0) {\n    global.set('status_label', 'starving');\n    node.send([null, null, null, { payload: { machine: 'Labeler', status: 'starving', reason: 'q_watch_out empty', ts: new Date().toISOString() }}]);\n    return null;\n}\n\nglobal.set('status_label', 'producing');\nconst pkg = qIn.shift();\nglobal.set('q_watch_out', qIn);\n\nconst delay_ms = 1000;\nconst start_time = pkg.ts_watch_done;\nconst tsStart = new Date(Date.parse(start_time) + delay_ms).toISOString();\nconst tsEnd = new Date(Date.parse(start_time) + delay_ms + fixedMs).toISOString();\npkg.ts_label_start = tsStart;\npkg.ts_label_done  = tsEnd;\n\nconst qualityOk = Math.random() < ((pkg.robot_quality_pct || 95) / 100);\npkg.label_quality_ok = qualityOk;\n\n// Free pallet slot regardless of outcome\nlet lp = Math.max(0, (global.get('loaded_pallets') || 0) - 1);\nglobal.set('loaded_pallets', lp);\n\nconst eventMsg = {\n    payload: pkg,\n    topic:   'labeler',\n    eventLog: {\n        case_id: pkg.package_id, activity: 'Apply & Verify Label', machine: 'Labeler',\n        ts_start: tsStart, ts_end: tsEnd, duration_ms: fixedMs,\n        attributes: { quality_ok: qualityOk, outcome: qualityOk ? 'good' : 'scrap' }\n    }\n};\nconst statusMsg = { payload: { machine: 'Labeler', status: qualityOk ? 'producing' : 'scrapping', quality_ok: qualityOk, q_in: qIn.length, ts: tsStart }};\n\nif (qualityOk) {\n    nGood++;\n    global.set('n_good', nGood);\n    pkg.outcome = 'good';\n    node.send([eventMsg, {payload: pkg}, null, statusMsg]);\n} else {\n    nScrap++;\n    global.set('n_scrap', nScrap);\n    pkg.scrap_reason = 'label_verify_fail';\n    pkg.outcome = 'scrap';\n    node.send([eventMsg, null, { payload: pkg }, statusMsg]);\n}\nreturn null;",
+        "outputs": 4,
+        "timeout": "",
+        "noerr": 0,
+        "initialize": "",
+        "finalize": "",
+        "libs": [],
+        "x": 470,
+        "y": 1160,
+        "wires": [
+            [
+                "1fce572147169fed"
+            ],
+            [
+                "db34c71453b676e5"
+            ],
+            [
+                "fb440428cc78b82f"
+            ],
+            [
+                "2b60472991a1026b"
+            ]
+        ]
+    },
+    {
+        "id": "2b60472991a1026b",
+        "type": "debug",
+        "z": "0f233d339bc86759",
+        "name": "Labeler Status",
+        "active": false,
+        "tosidebar": true,
+        "console": false,
+        "complete": "payload",
+        "x": 800,
+        "y": 1260,
+        "wires": []
+    },
+    {
+        "id": "269df537ae223caf",
+        "type": "comment",
+        "z": "0f233d339bc86759",
+        "name": "===== 6. Good & Scrap Areas =====",
+        "info": "",
+        "x": 150,
+        "y": 1280,
+        "wires": []
+    },
+    {
+        "id": "db34c71453b676e5",
+        "type": "function",
+        "z": "0f233d339bc86759",
+        "name": "✅ Good Area",
+        "func": "const pkg   = msg.payload;\nconst nGood = global.get('n_good') || 0;\n\nconst start_time = pkg.ts_label_done\nconst delay_ms = 1000;\nconst tsEnd = new Date(Date.parse(start_time) + delay_ms).toISOString();\n\nmsg.eventLog = {\n    case_id: pkg.package_id, activity: 'Pick Area', machine: 'GoodArea',\n    ts_start: tsEnd, ts_end: tsEnd, duration_ms: 0,\n    attributes: { n_good: nGood, outcome: 'good' }\n};\nmsg.payload = { machine: 'GoodArea', package_id: pkg.package_id, n_good: nGood, ts: tsEnd, full_package: pkg };\nmsg.topic = 'pick-area';\nnode.status({fill:\"green\",shape:\"dot\",text: nGood});\nreturn msg;",
+        "outputs": 1,
+        "timeout": "",
+        "noerr": 0,
+        "initialize": "",
+        "finalize": "",
+        "libs": [],
+        "x": 340,
+        "y": 1340,
+        "wires": [
+            [
+                "1fe2192b4eabe3dc",
+                "fb9ddc12edbdafc0",
+                "2ad5fea60e5f075b"
+            ]
+        ]
+    },
+    {
+        "id": "fb440428cc78b82f",
+        "type": "function",
+        "z": "0f233d339bc86759",
+        "name": "🗑️ Scrap Area",
+        "func": "const pkg = msg.payload;\nconst nScrap = global.get('n_scrap') || 0;\n\nvar start_time = 0\nvar fro = \"\"\nif (pkg.ts_label_done){\n    start_time = pkg.ts_label_done;\n} else {\n    if (pkg.ts_watch_done){\n        start_time = pkg.ts_watch_done;\n    } else {\n        start_time = pkg.ts_camera_done;\n    }\n}\nconst delay_ms = 1000;\nconsole.debug(start_time);\nconst tsEnd = new Date(Date.parse(start_time) + delay_ms).toISOString();\nconsole.debug(tsEnd);\n\nmsg.eventLog = {\n    case_id: pkg.package_id, activity: 'Scrap Area', machine: 'ScrapArea',\n    ts_start: tsEnd, ts_end: tsEnd, duration_ms: 0,\n    attributes: { n_scrap: nScrap, scrap_reason: pkg.scrap_reason || 'unknown', outcome: 'scrap' }\n};\nmsg.payload = { machine: 'ScrapArea', package_id: pkg.package_id, n_scrap: nScrap, scrap_reason: pkg.scrap_reason, ts: tsEnd, full_package: pkg};\nmsg.topic = 'scrap-area';\nnode.status({fill:\"red\",shape:\"dot\",text: nScrap});\nreturn msg;",
+        "outputs": 1,
+        "timeout": "",
+        "noerr": 0,
+        "initialize": "",
+        "finalize": "",
+        "libs": [],
+        "x": 340,
+        "y": 1400,
+        "wires": [
+            [
+                "8488ecf1ae41ba99",
+                "3f9d22fe3a375108",
+                "c49fba8fd9412571"
+            ]
+        ]
+    },
+    {
+        "id": "fb9ddc12edbdafc0",
+        "type": "debug",
+        "z": "0f233d339bc86759",
+        "name": "✅ Good",
+        "active": false,
+        "tosidebar": true,
+        "console": false,
+        "complete": "payload",
+        "x": 550,
+        "y": 1340,
+        "wires": []
+    },
+    {
+        "id": "3f9d22fe3a375108",
+        "type": "debug",
+        "z": "0f233d339bc86759",
+        "name": "🗑️ Scrap",
+        "active": false,
+        "tosidebar": true,
+        "console": false,
+        "complete": "payload",
+        "statusVal": "",
+        "statusType": "auto",
+        "x": 540,
+        "y": 1440,
+        "wires": []
+    },
+    {
+        "id": "e24d35c3a3d3e168",
+        "type": "comment",
+        "z": "0f233d339bc86759",
+        "name": "===== Pallet Refill Logic =====",
+        "info": "",
+        "x": 130,
+        "y": 1480,
+        "wires": []
+    },
+    {
+        "id": "87d229a0b86e1f47",
+        "type": "inject",
+        "z": "0f233d339bc86759",
+        "name": "▶ Start Pallet Timer (once)",
+        "props": [
+            {
+                "p": "payload"
+            }
+        ],
+        "repeat": "",
+        "crontab": "",
+        "once": true,
+        "onceDelay": 1,
+        "topic": "",
+        "payload": "start",
+        "payloadType": "str",
+        "x": 160,
+        "y": 1540,
+        "wires": [
+            [
+                "052b022bb0bb8b7a"
+            ]
+        ]
+    },
+    {
+        "id": "782e1d8bbe92170c",
+        "type": "function",
+        "z": "0f233d339bc86759",
+        "name": "🪤 Load Pallets Logic",
+        "func": "const cfg          = global.get('config') || {};\nconst maxQ         = cfg.max_queue_size || 20;\nconst palletSpeed  = Math.max(0.1, cfg.pallet_speed || 3);\nlet   readyPallets  = global.get('ready_pallets') || 0;\nlet   palletCounter = global.get('pallet_counter') || 0;\nconst processingMs  = Math.round(60000 / palletSpeed);\n\n// ── Energetic consumption (exponential: 1 KWh @ speed=1, 3 KWh @ speed=20) ──\nconst PALLET_E_MIN = 1.0, PALLET_E_MAX = 3.0, PALLET_SPEED_MAX = 20;\nconst palletPowerKw   = PALLET_E_MIN * Math.pow(PALLET_E_MAX / PALLET_E_MIN, (palletSpeed - 1) / (PALLET_SPEED_MAX - 1));\nconst palletEnergyKwh = palletPowerKw * (processingMs / 3600000);   // kW × h\nlet   totalEnergyPallet = (global.get('energy_pallet_kwh') || 0) + palletEnergyKwh;\nglobal.set('energy_pallet_kwh', totalEnergyPallet);\n\nif (global.get('lock_loadpallet')) {\n    const qLen = (global.get('q_pallet_out') || []).length;\n    global.set('status_loadpallet', 'blocked');\n    const eventMsg = {\n        payload: null,\n        topic:   'load-pallets',\n        eventLog: {\n            case_id:     \"---\",\n            activity:    'Load Pallets',\n            machine:     'LoadPallets',\n            duration_ms: processingMs,\n            attributes: {\n                pallet_speed:    palletSpeed,\n                ready_pallets:   readyPallets,\n                machine_status:  'blocked',\n                power_kw:        Math.round(palletPowerKw * 1000) / 1000,\n                energy_kwh:      Math.round(palletEnergyKwh * 1e6) / 1e6,\n                total_energy_pallet_kwh: Math.round(totalEnergyPallet * 1000) / 1000,\n                consumption_note: 'energy for this cycle at speed ' + palletSpeed\n            }\n        }\n    };\n    node.send([eventMsg, { payload: { machine: 'LoadPallets', pallet_speed: palletSpeed, status: 'blocked', producing_status: 'blocked', duration_ms: 0, q_pallet_out_size: qLen, ts: new Date().toISOString() }}]);\n    return null;\n}\n\nconst qCheck = (global.get('q_pallet_out') || []).length;\nif (qCheck >= maxQ) {\n    global.set('lock_loadpallet', true);\n    global.set('status_loadpallet', 'blocked');\n    const eventMsg = {\n        payload: null,\n        topic:   'load-pallets',\n        eventLog: {\n            case_id:     \"---\",\n            activity:    'Load Pallets',\n            machine:     'LoadPallets',\n            duration_ms: processingMs,\n            attributes: {\n                pallet_speed:    palletSpeed,\n                ready_pallets:   readyPallets,\n                machine_status:  'blocked',\n                power_kw:        Math.round(palletPowerKw * 1000) / 1000,\n                energy_kwh:      Math.round(palletEnergyKwh * 1e6) / 1e6,\n                total_energy_pallet_kwh: Math.round(totalEnergyPallet * 1000) / 1000,\n                consumption_note: 'energy for this cycle at speed ' + palletSpeed\n            }\n        }\n    };\n    node.send([eventMsg, { payload: { machine: 'LoadPallets', pallet_speed: palletSpeed, status: 'blocked', producing_status: 'blocked', duration_ms: 0, q_pallet_out_size: qCheck, ts: new Date().toISOString() }}]);\n    return null;\n}\n\nif (readyPallets <= 0) {\n    global.set('status_loadpallet', 'starving');\n    const eventMsg = {\n        payload: null,\n        topic:   'load-pallets',\n        eventLog: {\n            case_id:     \"---\",\n            activity:    'Load Pallets',\n            machine:     'LoadPallets',\n            duration_ms: processingMs,\n            attributes: {\n                pallet_speed:    palletSpeed,\n                ready_pallets:   readyPallets,\n                machine_status:  'starving',\n                power_kw:        Math.round(palletPowerKw * 1000) / 1000,\n                energy_kwh:      Math.round(palletEnergyKwh * 1e6) / 1e6,\n                total_energy_pallet_kwh: Math.round(totalEnergyPallet * 1000) / 1000,\n                consumption_note: 'energy for this cycle at speed ' + palletSpeed\n            }\n        }\n    };\n    node.send([eventMsg, { payload: { machine: 'LoadPallets', pallet_speed: palletSpeed, status: 'starving', producing_status: 'starving', reason: 'no_ready_pallets', ts: new Date().toISOString() }}]);\n    return null;\n}\n\npalletCounter++;\n// readyPallets--; -> Never reduce ready pallets for now\n\nconst tsStart = new Date().toISOString();\nconst tsEnd   = new Date(Date.now() + processingMs).toISOString();\n\nconst pallet = {\n    pallet_id:        'PLT-' + String(palletCounter).padStart(5, '0'),\n    ts_created:       tsStart,\n    ts_load_done:     tsEnd,\n    pallet_speed:     palletSpeed,\n    machine_status:   'producing',\n    pallet_power_kw:  Math.round(palletPowerKw * 1000) / 1000,\n    pallet_energy_kwh: Math.round(palletEnergyKwh * 1e6) / 1e6\n};\n\nconst q = global.get('q_pallet_out') || [];\nq.push(pallet);\nglobal.set('q_pallet_out',   q);\nglobal.set('pallet_counter', palletCounter);\nglobal.set('ready_pallets',  readyPallets);\nglobal.set('status_loadpallet', 'producing');\n\nconst eventMsg = {\n    payload: pallet,\n    topic:   'load-pallets',\n    eventLog: {\n        case_id:     pallet.pallet_id,\n        activity:    'Load Pallets',\n        machine:     'LoadPallets',\n        ts_start:    tsStart,\n        ts_end:      tsEnd,\n        duration_ms: processingMs,\n        attributes: {\n            pallet_speed:    palletSpeed,\n            ready_pallets:   readyPallets,\n            machine_status:  'producing',\n            power_kw:        Math.round(palletPowerKw * 1000) / 1000,\n            energy_kwh:      Math.round(palletEnergyKwh * 1e6) / 1e6,\n            total_energy_pallet_kwh: Math.round(totalEnergyPallet * 1000) / 1000,\n            consumption_note: 'energy for this cycle at speed ' + palletSpeed\n        }\n    }\n};\n\nconst statusMsg = { payload: {\n    machine: 'LoadPallets', status: 'producing',\n    pallet_speed: palletSpeed,\n    ready_pallets: readyPallets,\n    processing_ms: processingMs,\n    q_pallet_out_size: q.length, ts: tsStart\n}};\n\nnode.send([eventMsg, statusMsg]);\nnode.status({fill:\"blue\",shape:\"dot\",text: q.length});\nreturn null;",
+        "outputs": 2,
+        "timeout": "",
+        "noerr": 0,
+        "initialize": "",
+        "finalize": "",
+        "libs": [],
+        "x": 680,
+        "y": 1540,
+        "wires": [
+            [
+                "d356a14e831effed"
+            ],
+            [
+                "ac7c2416920c8660",
+                "f83687f277546769"
+            ]
+        ]
+    },
+    {
+        "id": "ac7c2416920c8660",
+        "type": "debug",
+        "z": "0f233d339bc86759",
+        "name": "Pallet status",
+        "active": false,
+        "tosidebar": true,
+        "console": false,
+        "tostatus": false,
+        "complete": "payload",
+        "targetType": "msg",
+        "statusVal": "",
+        "statusType": "auto",
+        "x": 930,
+        "y": 1560,
+        "wires": []
+    },
+    {
+        "id": "d01a0b221fe05aa8",
+        "type": "comment",
+        "z": "0f233d339bc86759",
+        "name": "===== Summary Ticker =====",
+        "info": "",
+        "x": 140,
+        "y": 1620,
+        "wires": []
+    },
+    {
+        "id": "1c5b945c333516ff",
+        "type": "inject",
+        "z": "0f233d339bc86759",
+        "name": "⏱ Summary (10s)",
+        "props": [
+            {
+                "p": "payload"
+            }
+        ],
+        "repeat": "10",
+        "crontab": "",
+        "once": false,
+        "topic": "",
+        "payload": "",
+        "payloadType": "date",
+        "x": 160,
+        "y": 1680,
+        "wires": [
+            [
+                "0305d7ad9d8d721f"
+            ]
+        ]
+    },
+    {
+        "id": "0305d7ad9d8d721f",
+        "type": "function",
+        "z": "0f233d339bc86759",
+        "name": "📊 Line Summary",
+        "func": "const cfg        = global.get('config') || {};\nconst nGood      = global.get('n_good')  || 0;\nconst nScrap     = global.get('n_scrap') || 0;\nconst total      = nGood + nScrap;\nconst robotSpeed = Math.max(0.1, cfg.robot_speed || 4);\nconst loadSpeed  = Math.max(0.1, cfg.load_speed  || 5);\n\nconst minQ = 0.90, maxQuality = 0.99, midSpeed = 10, steepness = 0.3;\nconst quality = minQ + (maxQuality - minQ) / (1 + Math.exp(steepness * (robotSpeed - midSpeed)));\n\nmsg.payload = {\n    timestamp: new Date().toISOString(),\n    summary: { n_good: nGood, n_scrap: nScrap, total, yield_pct: total > 0 ? Math.round(nGood/total*10000)/100 : 0 },\n    rates: {\n        load_speed:        loadSpeed,\n        load_interval_ms:  Math.round(60000 / loadSpeed),\n        robot_speed:       robotSpeed,\n        robot_interval_ms: Math.round(60000 / robotSpeed),\n        camera_interval_ms:  20000,\n        watch_interval_ms:   20000,\n        labeler_interval_ms: 20000\n    },\n    queues: {\n        q_load_out:   (global.get('q_load_out')   || []).length,\n        q_robot_out:  (global.get('q_robot_out')  || []).length,\n        q_camera_out: (global.get('q_camera_out') || []).length,\n        q_watch_out:  (global.get('q_watch_out')  || []).length\n    },\n    machines: {\n        LoadPackage: { status: global.get('status_load'),   locked: global.get('lock_load')   },\n        Robot:       { status: global.get('status_robot'),  locked: global.get('lock_robot')  },\n        Camera:      { status: global.get('status_camera'), locked: global.get('lock_camera') },\n        Smartwatch:  { status: global.get('status_watch'),  locked: global.get('lock_watch')  },\n        Labeler:     { status: global.get('status_label'),  locked: global.get('lock_label')  }\n    },\n    pallets: { ready: global.get('ready_pallets')||0, loaded: global.get('loaded_pallets')||0, max: cfg.max_loadable_pallet||8 },\n    robot_quality_pct: Math.round(quality * 10000) / 100,\n    config: cfg\n};\nreturn msg;",
+        "outputs": 1,
+        "noerr": 0,
+        "initialize": "",
+        "finalize": "",
+        "libs": [],
+        "x": 380,
+        "y": 1680,
+        "wires": [
+            [
+                "774ec25cf4467b39"
+            ]
+        ]
+    },
+    {
+        "id": "774ec25cf4467b39",
+        "type": "debug",
+        "z": "0f233d339bc86759",
+        "name": "📊 LINE SUMMARY",
+        "active": false,
+        "tosidebar": true,
+        "console": false,
+        "complete": "payload",
+        "x": 610,
+        "y": 1680,
+        "wires": []
+    },
+    {
+        "id": "6350acf106356c22",
+        "type": "comment",
+        "z": "0f233d339bc86759",
+        "name": "===== Interaction Section =====",
+        "info": "",
+        "x": 130,
+        "y": 1760,
+        "wires": []
+    },
+    {
+        "id": "e949dae4e8bebdc2",
+        "type": "http in",
+        "z": "0f233d339bc86759",
+        "name": "GET /status",
+        "url": "/status",
+        "method": "get",
+        "upload": false,
+        "skipBodyParsing": false,
+        "swaggerDoc": "",
+        "x": 110,
+        "y": 1820,
+        "wires": [
+            [
+                "3b4f405909614ae5"
+            ]
+        ]
+    },
+    {
+        "id": "3b4f405909614ae5",
+        "type": "function",
+        "z": "0f233d339bc86759",
+        "name": "Build Status Response",
+        "func": "const cfg        = global.get('config') || {};\nconst nGood      = global.get('n_good')  || 0;\nconst nScrap     = global.get('n_scrap') || 0;\nconst total      = nGood + nScrap;\nconst robotSpeed = Math.max(0.1, cfg.robot_speed || 4);\nconst loadSpeed  = Math.max(0.1, cfg.load_speed  || 5);\nconst minQ = 0.90, maxQuality = 0.99, midSpeed = 10, steepness = 0.3;\nconst quality = minQ + (maxQuality - minQ) / (1 + Math.exp(steepness * (robotSpeed - midSpeed)));\n\nmsg.payload = {\n    ts: new Date().toISOString(),\n    summary: { n_good: nGood, n_scrap: nScrap, total, yield_pct: total > 0 ? Math.round(nGood/total*10000)/100 : 0 },\n    rates: {\n        load_speed: loadSpeed, load_interval_ms: Math.round(60000/loadSpeed),\n        robot_speed: robotSpeed, robot_interval_ms: Math.round(60000/robotSpeed),\n        camera_interval_ms: 20000, watch_interval_ms: 20000, labeler_interval_ms: 20000\n    },\n    machines: {\n        LoadPackage: { status: global.get('status_load'),   locked: global.get('lock_load')   },\n        Robot:       { status: global.get('status_robot'),  locked: global.get('lock_robot')  },\n        Camera:      { status: global.get('status_camera'), locked: global.get('lock_camera') },\n        Smartwatch:  { status: global.get('status_watch'),  locked: global.get('lock_watch')  },\n        Labeler:     { status: global.get('status_label'),  locked: global.get('lock_label')  }\n    },\n    queues: {\n        q_load_out:   (global.get('q_load_out')   || []).length,\n        q_robot_out:  (global.get('q_robot_out')  || []).length,\n        q_camera_out: (global.get('q_camera_out') || []).length,\n        q_watch_out:  (global.get('q_watch_out')  || []).length\n    },\n    pallets: { ready: global.get('ready_pallets')||0, loaded: global.get('loaded_pallets')||0, max: cfg.max_loadable_pallet||8 },\n    robot_quality_pct: Math.round(quality*10000)/100,\n    config: cfg\n};\nmsg.statusCode = 200;\nreturn msg;",
+        "outputs": 1,
+        "noerr": 0,
+        "initialize": "",
+        "finalize": "",
+        "libs": [],
+        "x": 340,
+        "y": 1820,
+        "wires": [
+            [
+                "8d986d165c11fa89"
+            ]
+        ]
+    },
+    {
+        "id": "8d986d165c11fa89",
+        "type": "http response",
+        "z": "0f233d339bc86759",
+        "name": "",
+        "statusCode": "",
+        "headers": {
+            "Content-Type": "application/json"
+        },
+        "x": 600,
+        "y": 1820,
+        "wires": []
+    },
+    {
+        "id": "be3a1b4cda199cc5",
+        "type": "http in",
+        "z": "0f233d339bc86759",
+        "name": "POST /config",
+        "url": "/config",
+        "method": "post",
+        "upload": false,
+        "swaggerDoc": "",
+        "x": 110,
+        "y": 1880,
+        "wires": [
+            [
+                "856245b4617026a5"
+            ]
+        ]
+    },
+    {
+        "id": "856245b4617026a5",
+        "type": "function",
+        "z": "0f233d339bc86759",
+        "name": "Update Config Handler",
+        "func": "const update = msg.payload || {};\nlet cfg = global.get('config') || {};\nconst numericFields = ['load_speed','pallet_speed','robot_speed','max_queue_size','ready_packages','unlock_threshold'];\nnumericFields.forEach(f => { if (update[f] !== undefined) { const v = parseFloat(update[f]); if (!isNaN(v) && v > 0) cfg[f] = v; } });\nif (update.pulsar_url && typeof update.pulsar_url === 'string') cfg.pulsar_url = update.pulsar_url.replace(/\\/$/, '');\nglobal.set('config', cfg);\nnode.warn('⚙️ Config: ' + JSON.stringify(cfg));\nconst loadSpeed   = cfg.load_speed   || 5;\nconst palletSpeed = cfg.pallet_speed || 3;\nconst robotSpeed  = cfg.robot_speed  || 4;\nmsg.payload = {\n    success: true,\n    config: cfg,\n    effective_intervals: {\n        load_interval_ms:   Math.round(60000 / loadSpeed),\n        pallet_interval_ms: Math.round(60000 / palletSpeed),\n        robot_interval_ms:  Math.round(60000 / robotSpeed)\n    },\n    note: 'Speed changes take effect on next self-timer cycle (within current interval)',\n    ts: new Date().toISOString()\n};\nmsg.statusCode = 200;\nreturn msg;",
+        "outputs": 1,
+        "timeout": "",
+        "noerr": 0,
+        "initialize": "",
+        "finalize": "",
+        "libs": [],
+        "x": 350,
+        "y": 1880,
+        "wires": [
+            [
+                "54605b542c6508d6"
+            ]
+        ]
+    },
+    {
+        "id": "54605b542c6508d6",
+        "type": "http response",
+        "z": "0f233d339bc86759",
+        "name": "",
+        "statusCode": "",
+        "headers": {
+            "Content-Type": "application/json"
+        },
+        "x": 610,
+        "y": 1880,
+        "wires": []
+    },
+    {
+        "id": "4f4eb42e252f99a4",
+        "type": "http in",
+        "z": "0f233d339bc86759",
+        "name": "POST /robot/speed",
+        "url": "/robot/speed",
+        "method": "post",
+        "upload": false,
+        "swaggerDoc": "",
+        "x": 130,
+        "y": 2360,
+        "wires": [
+            [
+                "5cba57060df51495"
+            ]
+        ]
+    },
+    {
+        "id": "5cba57060df51495",
+        "type": "function",
+        "z": "0f233d339bc86759",
+        "name": "Set Robot Speed",
+        "func": "const speed = parseFloat((msg.payload || {}).speed);\nif (isNaN(speed) || speed < 1 || speed > 20) {\n    msg.payload = { success: false, error: 'speed must be 1-20' }; msg.statusCode = 400; return msg;\n}\nlet cfg = global.get('config') || {};\ncfg.robot_speed = speed;\nglobal.set('config', cfg);\nconst minQ = 0.90, maxQuality = 0.99, midSpeed = 10, steepness = 0.3;\nconst quality = minQ + (maxQuality - minQ) / (1 + Math.exp(steepness * (speed - midSpeed)));\nconst qPct    = Math.round(quality * 10000) / 100;\nconst intMs   = Math.round(60000 / speed);\nnode.warn('🤖 robot_speed=' + speed + ' interval=' + intMs + 'ms quality=' + qPct + '%');\nmsg.payload = { success: true, robot_speed: speed, robot_interval_ms: intMs, duration_ms_in_eventlog: intMs, expected_quality_pct: qPct, note: 'Takes effect on next cycle', ts: new Date().toISOString() };\nmsg.statusCode = 200;\nreturn msg;",
+        "outputs": 1,
+        "timeout": "",
+        "noerr": 0,
+        "initialize": "",
+        "finalize": "",
+        "libs": [],
+        "x": 390,
+        "y": 2360,
+        "wires": [
+            [
+                "5a83798cdd743e3f"
+            ]
+        ]
+    },
+    {
+        "id": "b57b75eb881f4b6e",
+        "type": "http in",
+        "z": "0f233d339bc86759",
+        "name": "POST /robot/speed/low",
+        "url": "/robot/speed/low",
+        "method": "post",
+        "upload": false,
+        "swaggerDoc": "",
+        "x": 140,
+        "y": 1940,
+        "wires": [
+            [
+                "aed9da0ebc502832"
+            ]
+        ]
+    },
+    {
+        "id": "f4b56b0da42ee41c",
+        "type": "http in",
+        "z": "0f233d339bc86759",
+        "name": "POST /robot/speed/high",
+        "url": "/robot/speed/high",
+        "method": "post",
+        "upload": false,
+        "swaggerDoc": "",
+        "x": 140,
+        "y": 1980,
+        "wires": [
+            [
+                "aed9da0ebc502832"
+            ]
+        ]
+    },
+    {
+        "id": "aed9da0ebc502832",
+        "type": "function",
+        "z": "0f233d339bc86759",
+        "name": "Speed Preset Handler",
+        "func": "const isLow = (msg.req.url || '').includes('/low');\nconst speed = isLow ? 2 : 18;\nlet cfg = global.get('config') || {};\ncfg.robot_speed = speed;\nglobal.set('config', cfg);\nconst minQ = 0.90, maxQuality = 0.99, midSpeed = 10, steepness = 0.3;\nconst quality = minQ + (maxQuality - minQ) / (1 + Math.exp(steepness * (speed - midSpeed)));\nconst qPct  = Math.round(quality * 10000) / 100;\nconst intMs = Math.round(60000 / speed);\nconst preset = isLow ? 'LOW (high quality)' : 'HIGH (low quality)';\nnode.warn('🤖 Preset ' + preset + ' speed=' + speed + ' interval=' + intMs + 'ms quality=' + qPct + '%');\nmsg.payload = { success: true, preset, robot_speed: speed, robot_interval_ms: intMs, duration_ms_in_eventlog: intMs, expected_quality_pct: qPct, note: 'Takes effect on next self-timer cycle', ts: new Date().toISOString() };\nmsg.statusCode = 200;\nreturn msg;",
+        "outputs": 1,
+        "noerr": 0,
+        "initialize": "",
+        "finalize": "",
+        "libs": [],
+        "x": 405,
+        "y": 1960,
+        "wires": [
+            [
+                "b72eb23a2fdea0d8"
+            ]
+        ]
+    },
+    {
+        "id": "b72eb23a2fdea0d8",
+        "type": "http response",
+        "z": "0f233d339bc86759",
+        "name": "",
+        "statusCode": "",
+        "headers": {
+            "Content-Type": "application/json"
+        },
+        "x": 665,
+        "y": 1960,
+        "wires": []
+    },
+    {
+        "id": "059344b951c710f4",
+        "type": "http in",
+        "z": "0f233d339bc86759",
+        "name": "POST /unlock/:machine",
+        "url": "/unlock/:machine",
+        "method": "post",
+        "upload": false,
+        "swaggerDoc": "",
+        "x": 140,
+        "y": 2040,
+        "wires": [
+            [
+                "75b869b78e2650ed"
+            ]
+        ]
+    },
+    {
+        "id": "75b869b78e2650ed",
+        "type": "function",
+        "z": "0f233d339bc86759",
+        "name": "Manual Unlock Handler",
+        "func": "const machine = (msg.req.params.machine || '').toLowerCase();\nconst map = {\n    'load':   ['lock_load',   'status_load'],\n    'robot':  ['lock_robot',  'status_robot'],\n    'camera': ['lock_camera', 'status_camera'],\n    'watch':  ['lock_watch',  'status_watch'],\n    'label':  ['lock_label',  'status_label']\n};\nconst unlocked = [];\nconst targets = machine === 'all' ? Object.keys(map) : [machine];\nfor (const m of targets) {\n    if (!map[m]) { msg.payload = { success: false, error: 'Unknown: ' + m + '. Valid: load|robot|camera|watch|label|all' }; msg.statusCode = 400; return msg; }\n    global.set(map[m][0], false);\n    global.set(map[m][1], 'idle');\n    unlocked.push(m);\n}\nnode.warn('🔓 Manual unlock: ' + unlocked.join(', '));\nmsg.payload = { success: true, unlocked, ts: new Date().toISOString() };\nmsg.statusCode = 200;\nreturn msg;",
+        "outputs": 1,
+        "noerr": 0,
+        "initialize": "",
+        "finalize": "",
+        "libs": [],
+        "x": 395,
+        "y": 2040,
+        "wires": [
+            [
+                "2e099c058da42213"
+            ]
+        ]
+    },
+    {
+        "id": "2e099c058da42213",
+        "type": "http response",
+        "z": "0f233d339bc86759",
+        "name": "",
+        "statusCode": "",
+        "headers": {
+            "Content-Type": "application/json"
+        },
+        "x": 655,
+        "y": 2040,
+        "wires": []
+    },
+    {
+        "id": "a57abeac53fe7bed",
+        "type": "http in",
+        "z": "0f233d339bc86759",
+        "name": "POST /pallets/refill",
+        "url": "/pallets/refill",
+        "method": "post",
+        "upload": false,
+        "swaggerDoc": "",
+        "x": 130,
+        "y": 2100,
+        "wires": [
+            [
+                "ef2556f33babfc40"
+            ]
+        ]
+    },
+    {
+        "id": "ef2556f33babfc40",
+        "type": "function",
+        "z": "0f233d339bc86759",
+        "name": "Pallet Refill Handler",
+        "func": "const amount = parseInt((msg.payload || {}).amount) || 5;\nlet rp = (global.get('ready_pallets') || 0) + amount;\nglobal.set('ready_pallets', rp);\nnode.warn('🔄 +' + amount + ' pallets → ready_pallets: ' + rp);\nmsg.payload = { success: true, added: amount, ready_pallets: rp, ts: new Date().toISOString() };\nmsg.statusCode = 200;\nreturn msg;",
+        "outputs": 1,
+        "noerr": 0,
+        "initialize": "",
+        "finalize": "",
+        "libs": [],
+        "x": 385,
+        "y": 2100,
+        "wires": [
+            [
+                "799dff95044dbd3f"
+            ]
+        ]
+    },
+    {
+        "id": "799dff95044dbd3f",
+        "type": "http response",
+        "z": "0f233d339bc86759",
+        "name": "",
+        "statusCode": "",
+        "headers": {
+            "Content-Type": "application/json"
+        },
+        "x": 645,
+        "y": 2100,
+        "wires": []
+    },
+    {
+        "id": "34faaf6ba2999695",
+        "type": "http in",
+        "z": "0f233d339bc86759",
+        "name": "POST /reset",
+        "url": "/reset",
+        "method": "post",
+        "upload": false,
+        "skipBodyParsing": false,
+        "swaggerDoc": "",
+        "x": 110,
+        "y": 2220,
+        "wires": [
+            [
+                "941a8bbcdec588ce"
+            ]
+        ]
+    },
+    {
+        "id": "941a8bbcdec588ce",
+        "type": "function",
+        "z": "0f233d339bc86759",
+        "name": "Full Reset Handler",
+        "func": "['n_good', 'n_scrap', 'package_counter', 'pallet_counter'].forEach(k => global.set(k, 0));\nglobal.set('ready_pallets', 10);\nglobal.set('loaded_pallets', 0);\nglobal.set('energy_load_kwh', 0);\nglobal.set('energy_pallet_kwh', 0);\nglobal.set('energy_robot_kwh', 0);\n['q_load_out', 'q_pallet_out', 'q_robot_out', 'q_camera_out', 'q_watch_out'].forEach(k => global.set(k, []));\n['lock_load', 'lock_loadpallet', 'lock_robot', 'lock_camera', 'lock_watch', 'lock_label'].forEach(k => global.set(k, false));\n['status_load', 'status_loadpallet', 'status_robot', 'status_camera', 'status_watch', 'status_label'].forEach(k => global.set(k, 'idle'));\n['ts_blocked_load', 'ts_blocked_robot', 'ts_starving_robot'].forEach(k => global.set(k, null));\nlet cfg = global.get('config') || {}; cfg.ready_packages = 500; global.set('config', cfg);\nnode.warn('🔁 Full reset');\nmsg.payload = { success: true, message: 'Full reset.', ts: new Date().toISOString() };\nmsg.statusCode = 200;\nreturn msg;",
+        "outputs": 1,
+        "timeout": "",
+        "noerr": 0,
+        "initialize": "",
+        "finalize": "",
+        "libs": [],
+        "x": 345,
+        "y": 2220,
+        "wires": [
+            [
+                "2fcf489349bf2e87"
+            ]
+        ]
+    },
+    {
+        "id": "2fcf489349bf2e87",
+        "type": "http response",
+        "z": "0f233d339bc86759",
+        "name": "",
+        "statusCode": "",
+        "headers": {
+            "Content-Type": "application/json"
+        },
+        "x": 595,
+        "y": 2220,
+        "wires": []
+    },
+    {
+        "id": "ab31265af8753d52",
+        "type": "comment",
+        "z": "0f233d339bc86759",
+        "name": "====== Pulsar URL from global config. Topics: load-package | robot | camera | smartwatch | labeler | pick-area | scrap-area =====",
+        "info": "",
+        "x": 1510,
+        "y": 680,
+        "wires": []
+    },
+    {
+        "id": "70467ec2212d900f",
+        "type": "function",
+        "z": "0f233d339bc86759",
+        "name": "📤 Format & Route Pulsar Payload",
+        "func": "const eventLog = msg.eventLog || {};\nconst topic = msg.topic || 'unknown';\n\nconst eventData = {\n    schema_version: '1.0',\n    source: 'production-line-simulator',\n    topic: topic,\n    event: {\n        case_id: eventLog.case_id,\n        activity: eventLog.activity,\n        machine: eventLog.machine,\n        ts_start: eventLog.ts_start,\n        ts_end: eventLog.ts_end,\n        duration_ms: eventLog.duration_ms,\n        attributes: eventLog.attributes || {}\n    },\n    published_at: new Date().toISOString(),\n    timestamp_ms: Date.now()    // UNIX for StreamPipes\n};\n\nmsg.payload = eventData;\n\nreturn msg;",
+        "outputs": 1,
+        "timeout": "",
+        "noerr": 0,
+        "initialize": "",
+        "finalize": "",
+        "libs": [],
+        "x": 1310,
+        "y": 940,
+        "wires": [
+            [
+                "44e9b39fe13613ff",
+                "a871bdfdd7238604"
+            ]
+        ]
+    },
+    {
+        "id": "44e9b39fe13613ff",
+        "type": "debug",
+        "z": "0f233d339bc86759",
+        "name": "Pulsar Payload",
+        "active": false,
+        "tosidebar": true,
+        "console": false,
+        "complete": "payload",
+        "statusVal": "",
+        "statusType": "auto",
+        "x": 1560,
+        "y": 1220,
+        "wires": []
+    },
+    {
+        "id": "e89623727dd5e644",
+        "type": "link out",
+        "z": "0f233d339bc86759",
+        "name": "→ Pulsar - package",
+        "mode": "link",
+        "links": [
+            "251171a051e60520",
+            "76c3e88b1fc38721"
+        ],
+        "x": 900,
+        "y": 430,
+        "wires": []
+    },
+    {
+        "id": "7e78bd26835f892f",
+        "type": "link out",
+        "z": "0f233d339bc86759",
+        "name": "→ Pulsar - robot",
+        "mode": "link",
+        "links": [
+            "251171a051e60520",
+            "76c3e88b1fc38721"
+        ],
+        "x": 925,
+        "y": 620,
+        "wires": []
+    },
+    {
+        "id": "de8f1d02b26d5f81",
+        "type": "link out",
+        "z": "0f233d339bc86759",
+        "name": "→ Pulsar - camera",
+        "mode": "link",
+        "links": [
+            "251171a051e60520",
+            "76c3e88b1fc38721"
+        ],
+        "x": 700,
+        "y": 800,
+        "wires": []
+    },
+    {
+        "id": "1434bbee903fa4a5",
+        "type": "link out",
+        "z": "0f233d339bc86759",
+        "name": "→ Pulsar - smartwatch",
+        "mode": "link",
+        "links": [
+            "251171a051e60520",
+            "76c3e88b1fc38721"
+        ],
+        "x": 765,
+        "y": 940,
+        "wires": []
+    },
+    {
+        "id": "1fce572147169fed",
+        "type": "link out",
+        "z": "0f233d339bc86759",
+        "name": "→ Pulsar - labeler",
+        "mode": "link",
+        "links": [
+            "251171a051e60520",
+            "76c3e88b1fc38721"
+        ],
+        "x": 735,
+        "y": 1140,
+        "wires": []
+    },
+    {
+        "id": "1fe2192b4eabe3dc",
+        "type": "link out",
+        "z": "0f233d339bc86759",
+        "name": "→ Pulsar good",
+        "mode": "link",
+        "links": [
+            "251171a051e60520",
+            "76c3e88b1fc38721"
+        ],
+        "x": 685,
+        "y": 1340,
+        "wires": []
+    },
+    {
+        "id": "8488ecf1ae41ba99",
+        "type": "link out",
+        "z": "0f233d339bc86759",
+        "name": "→ Pulsar - scrap",
+        "mode": "link",
+        "links": [
+            "251171a051e60520",
+            "76c3e88b1fc38721"
+        ],
+        "x": 685,
+        "y": 1400,
+        "wires": []
+    },
+    {
+        "id": "52234e03b7d96c1b",
+        "type": "link out",
+        "z": "0f233d339bc86759",
+        "name": "robot_timeout",
+        "mode": "link",
+        "links": [
+            "365d0c2f6dbf279d"
+        ],
+        "x": 535,
+        "y": 580,
+        "wires": []
+    },
+    {
+        "id": "365d0c2f6dbf279d",
+        "type": "link in",
+        "z": "0f233d339bc86759",
+        "name": "robot_timein",
+        "links": [
+            "52234e03b7d96c1b"
+        ],
+        "x": 265,
+        "y": 680,
+        "wires": [
+            [
+                "ad5adcc61dd27d28"
+            ]
+        ]
+    },
+    {
+        "id": "3e2e0c548d250e12",
+        "type": "link out",
+        "z": "0f233d339bc86759",
+        "name": "package_timeout",
+        "mode": "link",
+        "links": [
+            "914b128ad3e3f855"
+        ],
+        "x": 575,
+        "y": 400,
+        "wires": []
+    },
+    {
+        "id": "914b128ad3e3f855",
+        "type": "link in",
+        "z": "0f233d339bc86759",
+        "name": "package_timein",
+        "links": [
+            "3e2e0c548d250e12"
+        ],
+        "x": 275,
+        "y": 500,
+        "wires": [
+            [
+                "22c1338a2a1a6ad7"
+            ]
+        ]
+    },
+    {
+        "id": "c2951b03c985da60",
+        "type": "comment",
+        "z": "0f233d339bc86759",
+        "name": "/POST APIs with message {\"speed\": n}, 0 < n < 20",
+        "info": "",
+        "x": 230,
+        "y": 2320,
+        "wires": []
+    },
+    {
+        "id": "362a26a97b636af5",
+        "type": "http in",
+        "z": "0f233d339bc86759",
+        "name": "POST /load/speed",
+        "url": "/load/speed",
+        "method": "post",
+        "upload": false,
+        "skipBodyParsing": false,
+        "swaggerDoc": "",
+        "x": 130,
+        "y": 2400,
+        "wires": [
+            [
+                "dc51f0c51f5a6e23"
+            ]
+        ]
+    },
+    {
+        "id": "dc51f0c51f5a6e23",
+        "type": "function",
+        "z": "0f233d339bc86759",
+        "name": "Set Package Loader Speed",
+        "func": "const speed = parseFloat((msg.payload || {}).speed);\nif (isNaN(speed) || speed < 1 || speed > 20) {\n    msg.payload = { success: false, error: 'speed must be 1-20' }; msg.statusCode = 400; return msg;\n}\nlet cfg = global.get('config') || {};\ncfg.load_speed = speed;\nglobal.set('config', cfg);\nconst minQ = 0.90, maxQuality = 0.99, midSpeed = 10, steepness = 0.3;\nconst intMs   = Math.round(60000 / speed);\nnode.warn('📦 load_speed=' + speed + ' interval=' + intMs + 'ms');\nmsg.payload = { success: true, load_speed: speed, package_load_interval_ms: intMs, duration_ms_in_eventlog: intMs, note: 'Takes effect on next cycle', ts: new Date().toISOString() };\nmsg.statusCode = 200;\nreturn msg;",
+        "outputs": 1,
+        "timeout": "",
+        "noerr": 0,
+        "initialize": "",
+        "finalize": "",
+        "libs": [],
+        "x": 420,
+        "y": 2400,
+        "wires": [
+            [
+                "a7179de4ef936007"
+            ]
+        ]
+    },
+    {
+        "id": "a7179de4ef936007",
+        "type": "http response",
+        "z": "0f233d339bc86759",
+        "name": "",
+        "statusCode": "",
+        "headers": {
+            "Content-Type": "application/json"
+        },
+        "x": 670,
+        "y": 2400,
+        "wires": []
+    },
+    {
+        "id": "83f48594326a4bb9",
+        "type": "comment",
+        "z": "0f233d339bc86759",
+        "name": "Change pulsar url via: POST /config {\"pulsar_url\": \"http://host:8080\"}",
+        "info": "",
+        "x": 1320,
+        "y": 720,
+        "wires": []
+    },
+    {
+        "id": "a871bdfdd7238604",
+        "type": "switch",
+        "z": "0f233d339bc86759",
+        "name": "🔀 Route by Topic",
+        "property": "topic",
+        "propertyType": "msg",
+        "rules": [
+            {
+                "t": "eq",
+                "v": "load-package",
+                "vt": "str"
+            },
+            {
+                "t": "eq",
+                "v": "robot",
+                "vt": "str"
+            },
+            {
+                "t": "eq",
+                "v": "camera",
+                "vt": "str"
+            },
+            {
+                "t": "eq",
+                "v": "smartwatch",
+                "vt": "str"
+            },
+            {
+                "t": "eq",
+                "v": "labeler",
+                "vt": "str"
+            },
+            {
+                "t": "eq",
+                "v": "pick-area",
+                "vt": "str"
+            },
+            {
+                "t": "eq",
+                "v": "scrap-area",
+                "vt": "str"
+            },
+            {
+                "t": "eq",
+                "v": "load-pallets",
+                "vt": "str"
+            }
+        ],
+        "checkall": "true",
+        "repair": false,
+        "outputs": 8,
+        "x": 1620,
+        "y": 940,
+        "wires": [
+            [
+                "cc227cdbf923db3b"
+            ],
+            [
+                "da449163c6411c8e"
+            ],
+            [
+                "993baa8d774d43b9"
+            ],
+            [
+                "73751b20bc7cad0a"
+            ],
+            [
+                "e3e6844aaa7614b6"
+            ],
+            [
+                "e305c18ecd82cd7f"
+            ],
+            [
+                "4adaa7d3272424bf"
+            ],
+            [
+                "a5f1e2e1916d07b2"
+            ]
+        ]
+    },
+    {
+        "id": "052b022bb0bb8b7a",
+        "type": "function",
+        "z": "0f233d339bc86759",
+        "name": "⏱ Pallet Self-Timer",
+        "func": "const cfg         = global.get('config') || {};\nconst palletSpeed = Math.max(0.1, cfg.pallet_speed || 3);\nconst intervalMs  = Math.round(60000 / palletSpeed);\n\nawait new Promise(r => setTimeout(r, intervalMs));\n\nnode.send([{ payload: Date.now() }, null]);\nnode.send([null, { payload: {\n    machine:      'PalletTimer',\n    pallet_speed: palletSpeed,\n    interval_ms:  intervalMs,\n    ts:           new Date().toISOString()\n}}]);\nreturn null;",
+        "outputs": 2,
+        "timeout": "",
+        "noerr": 0,
+        "initialize": "",
+        "finalize": "",
+        "libs": [],
+        "x": 410,
+        "y": 1540,
+        "wires": [
+            [
+                "782e1d8bbe92170c",
+                "2d2075a8ef0d4ef1"
+            ],
+            []
+        ]
+    },
+    {
+        "id": "2d2075a8ef0d4ef1",
+        "type": "link out",
+        "z": "0f233d339bc86759",
+        "name": "pallet_timeout",
+        "mode": "link",
+        "links": [
+            "ab963e2b3ff5b7c1"
+        ],
+        "x": 575,
+        "y": 1510,
+        "wires": []
+    },
+    {
+        "id": "ab963e2b3ff5b7c1",
+        "type": "link in",
+        "z": "0f233d339bc86759",
+        "name": "pallet_timein",
+        "links": [
+            "2d2075a8ef0d4ef1"
+        ],
+        "x": 265,
+        "y": 1590,
+        "wires": [
+            [
+                "052b022bb0bb8b7a"
+            ]
+        ]
+    },
+    {
+        "id": "60bc24dd3b514481",
+        "type": "http in",
+        "z": "0f233d339bc86759",
+        "name": "POST /packages/refill",
+        "url": "/packages/refill",
+        "method": "post",
+        "upload": false,
+        "skipBodyParsing": false,
+        "swaggerDoc": "",
+        "x": 140,
+        "y": 2160,
+        "wires": [
+            [
+                "c6300e947a16fdb5"
+            ]
+        ]
+    },
+    {
+        "id": "c6300e947a16fdb5",
+        "type": "function",
+        "z": "0f233d339bc86759",
+        "name": "Pallet Refill Handler",
+        "func": "const amount = parseInt((msg.payload || {}).amount) || 200;\nlet rp = (global.get('ready_packages') || 0) + amount;\nglobal.set('ready_packages', rp);\nnode.warn('🔄 +' + amount + ' packages → ready_packages: ' + rp);\nmsg.payload = { success: true, added: amount, ready_pallets: rp, ts: new Date().toISOString() };\nmsg.statusCode = 200;\nreturn msg;",
+        "outputs": 1,
+        "timeout": "",
+        "noerr": 0,
+        "initialize": "",
+        "finalize": "",
+        "libs": [],
+        "x": 385,
+        "y": 2160,
+        "wires": [
+            [
+                "01b95b63bd527cf3"
+            ]
+        ]
+    },
+    {
+        "id": "01b95b63bd527cf3",
+        "type": "http response",
+        "z": "0f233d339bc86759",
+        "name": "",
+        "statusCode": "",
+        "headers": {
+            "Content-Type": "application/json"
+        },
+        "x": 645,
+        "y": 2160,
+        "wires": []
+    },
+    {
+        "id": "bdad91cbe07fbded",
+        "type": "http in",
+        "z": "0f233d339bc86759",
+        "name": "POST /pallet/speed",
+        "url": "/pallet/speed",
+        "method": "post",
+        "upload": false,
+        "skipBodyParsing": false,
+        "swaggerDoc": "",
+        "x": 130,
+        "y": 2440,
+        "wires": [
+            [
+                "64a90a63d6bce01c"
+            ]
+        ]
+    },
+    {
+        "id": "64a90a63d6bce01c",
+        "type": "function",
+        "z": "0f233d339bc86759",
+        "name": "Set Pallet Loader Speed",
+        "func": "const speed = parseFloat((msg.payload || {}).speed);\nif (isNaN(speed) || speed < 1 || speed > 20) {\n    msg.payload = { success: false, error: 'speed must be 1-20' }; msg.statusCode = 400; return msg;\n}\nlet cfg = global.get('config') || {};\ncfg.pallet_speed = speed;\nglobal.set('config', cfg);\nconst minQ = 0.90, maxQuality = 0.99, midSpeed = 10, steepness = 0.3;\nconst intMs   = Math.round(60000 / speed);\nnode.warn('pallet_speed=' + speed + ' interval=' + intMs + 'ms');\nmsg.payload = { success: true, pallet_speed: speed, pallet_load_interval_ms: intMs, duration_ms_in_eventlog: intMs, note: 'Takes effect on next cycle', ts: new Date().toISOString() };\nmsg.statusCode = 200;\nreturn msg;",
+        "outputs": 1,
+        "timeout": "",
+        "noerr": 0,
+        "initialize": "",
+        "finalize": "",
+        "libs": [],
+        "x": 410,
+        "y": 2440,
+        "wires": [
+            [
+                "b93e501db75b14bb"
+            ]
+        ]
+    },
+    {
+        "id": "b93e501db75b14bb",
+        "type": "http response",
+        "z": "0f233d339bc86759",
+        "name": "",
+        "statusCode": "",
+        "headers": {
+            "Content-Type": "application/json"
+        },
+        "x": 670,
+        "y": 2440,
+        "wires": []
+    },
+    {
+        "id": "d356a14e831effed",
+        "type": "link out",
+        "z": "0f233d339bc86759",
+        "name": "Pulsar - Pallet",
+        "mode": "link",
+        "links": [
+            "251171a051e60520",
+            "76c3e88b1fc38721"
+        ],
+        "x": 875,
+        "y": 1480,
+        "wires": []
+    },
+    {
+        "id": "251171a051e60520",
+        "type": "link in",
+        "z": "0f233d339bc86759",
+        "name": "Pulsar IN",
+        "links": [
+            "e89623727dd5e644",
+            "7e78bd26835f892f",
+            "de8f1d02b26d5f81",
+            "1434bbee903fa4a5",
+            "1fce572147169fed",
+            "1fe2192b4eabe3dc",
+            "8488ecf1ae41ba99",
+            "d356a14e831effed"
+        ],
+        "x": 1100,
+        "y": 940,
+        "wires": [
+            [
+                "70467ec2212d900f"
+            ]
+        ]
+    },
+    {
+        "id": "5a83798cdd743e3f",
+        "type": "http response",
+        "z": "0f233d339bc86759",
+        "name": "",
+        "statusCode": "",
+        "headers": {
+            "Content-Type": "application/json"
+        },
+        "x": 660,
+        "y": 2360,
+        "wires": []
+    },
+    {
+        "id": "11eb2582cd3802bc",
+        "type": "comment",
+        "z": "0f233d339bc86759",
+        "name": "Robot Cycle Speed ================",
+        "info": "",
+        "x": 200,
+        "y": 2500,
+        "wires": []
+    },
+    {
+        "id": "91609de222e549d8",
+        "type": "inject",
+        "z": "0f233d339bc86759",
+        "name": "",
+        "props": [
+            {
+                "p": "payload"
+            },
+            {
+                "p": "topic",
+                "vt": "str"
+            }
+        ],
+        "repeat": "300",
+        "crontab": "",
+        "once": false,
+        "onceDelay": 0.1,
+        "topic": "",
+        "payload": "",
+        "payloadType": "date",
+        "x": 130,
+        "y": 2580,
+        "wires": [
+            [
+                "84e14ec59d702790"
+            ]
+        ]
+    },
+    {
+        "id": "84e14ec59d702790",
+        "type": "function",
+        "z": "0f233d339bc86759",
+        "name": "Cycle Speeds",
+        "func": "\nlet cfg = global.get('config') || {};\nconst robot_speed = cfg.robot_speed;\n\nfunction randomIntFromInterval(min, max) { // min and max included \n  return Math.floor(Math.random() * (max - min + 1) + min);\n}\n\nvar new_speed = randomIntFromInterval(1, 20);\n\nreturn {payload: {speed: new_speed}}",
+        "outputs": 1,
+        "timeout": 0,
+        "noerr": 0,
+        "initialize": "",
+        "finalize": "",
+        "libs": [],
+        "x": 320,
+        "y": 2580,
+        "wires": [
+            [
+                "530a6e0ce282e6e1"
+            ]
+        ]
+    },
+    {
+        "id": "69d405c62cd7a641",
+        "type": "http request",
+        "z": "0f233d339bc86759",
+        "name": "POST Robot Speed",
+        "method": "POST",
+        "ret": "txt",
+        "paytoqs": "ignore",
+        "url": "http://nodered.sicuro.duckdns.org/robot/speed",
+        "tls": "",
+        "persist": false,
+        "proxy": "",
+        "insecureHTTPParser": false,
+        "authType": "",
+        "senderr": false,
+        "headers": [
+            {
+                "keyType": "Content-Type",
+                "keyValue": "",
+                "valueType": "application/json",
+                "valueValue": ""
+            }
+        ],
+        "x": 550,
+        "y": 2540,
+        "wires": [
+            []
+        ]
+    },
+    {
+        "id": "07a843dcd7afcde8",
+        "type": "http request",
+        "z": "0f233d339bc86759",
+        "name": "POST Charger Speed",
+        "method": "POST",
+        "ret": "txt",
+        "paytoqs": "ignore",
+        "url": "http://nodered.sicuro.duckdns.org/load/speed",
+        "tls": "",
+        "persist": false,
+        "proxy": "",
+        "insecureHTTPParser": false,
+        "authType": "",
+        "senderr": false,
+        "headers": [
+            {
+                "keyType": "Content-Type",
+                "keyValue": "",
+                "valueType": "application/json",
+                "valueValue": ""
+            }
+        ],
+        "x": 560,
+        "y": 2580,
+        "wires": [
+            []
+        ]
+    },
+    {
+        "id": "530a6e0ce282e6e1",
+        "type": "http request",
+        "z": "0f233d339bc86759",
+        "name": "POST Pallet Speed",
+        "method": "POST",
+        "ret": "txt",
+        "paytoqs": "ignore",
+        "url": "http://nodered.sicuro.duckdns.org/pallet/speed",
+        "tls": "",
+        "persist": false,
+        "proxy": "",
+        "insecureHTTPParser": false,
+        "authType": "",
+        "senderr": false,
+        "headers": [
+            {
+                "keyType": "Content-Type",
+                "keyValue": "",
+                "valueType": "application/json",
+                "valueValue": ""
+            }
+        ],
+        "x": 550,
+        "y": 2620,
+        "wires": [
+            []
+        ]
+    },
+    {
+        "id": "dc145865d0135ec9",
+        "type": "inject",
+        "z": "0f233d339bc86759",
+        "name": "▶ Init on Deploy",
+        "props": [
+            {
+                "p": "payload"
+            }
+        ],
+        "repeat": "",
+        "crontab": "",
+        "once": true,
+        "onceDelay": 0.5,
+        "topic": "",
+        "payload": "init",
+        "payloadType": "str",
+        "x": 140,
+        "y": 120,
+        "wires": [
+            [
+                "b30ce881a6950252",
+                "efb0e30f292ef932"
+            ]
+        ]
+    },
+    {
+        "id": "f08a588eebf174df",
+        "type": "inject",
+        "z": "0f233d339bc86759",
+        "name": "",
+        "props": [
+            {
+                "p": "payload"
+            },
+            {
+                "p": "topic",
+                "vt": "str"
+            }
+        ],
+        "repeat": "",
+        "crontab": "",
+        "once": false,
+        "onceDelay": 0.1,
+        "topic": "",
+        "payload": "",
+        "payloadType": "date",
+        "x": 100,
+        "y": 2260,
+        "wires": [
+            [
+                "941a8bbcdec588ce"
+            ]
+        ]
+    },
+    {
+        "id": "efb0e30f292ef932",
+        "type": "function",
+        "z": "0f233d339bc86759",
+        "name": "Set Base URL",
+        "func": "const base_url = \"http://localhost:1881\"\nglobal.set('base_url', base_url)\n\nmsg.payload = \"base url set at: \" + base_url\nreturn msg;",
+        "outputs": 1,
+        "timeout": 0,
+        "noerr": 0,
+        "initialize": "",
+        "finalize": "",
+        "libs": [],
+        "x": 360,
+        "y": 160,
+        "wires": [
+            [
+                "3e7804020537e557"
+            ]
+        ]
+    },
+    {
+        "id": "3e7804020537e557",
+        "type": "debug",
+        "z": "0f233d339bc86759",
+        "name": "base_url",
+        "active": true,
+        "tosidebar": true,
+        "console": false,
+        "tostatus": false,
+        "complete": "payload",
+        "targetType": "msg",
+        "statusVal": "",
+        "statusType": "auto",
+        "x": 580,
+        "y": 160,
+        "wires": []
+    },
+    {
+        "id": "cc227cdbf923db3b",
+        "type": "pulsar-producer",
+        "z": "0f233d339bc86759",
+        "name": "Load Package",
+        "clientNodeId": "b543d5bbd0241339",
+        "schemaNodeId": "",
+        "topic": "persistent://public/default/load-package",
+        "topicTypedInput": "str",
+        "producerName": "",
+        "sendTimeoutMs": "",
+        "initialSequenceId": "",
+        "maxPendingMessages": "",
+        "maxPendingMessagesAcrossPartitions": "",
+        "blockIfQueueFull": "true",
+        "messageRoutingMode": "Default",
+        "hashingScheme": "Default",
+        "compressionType": "Default",
+        "batchingEnabled": "",
+        "batchingMaxPublishDelayMs": "",
+        "batchingMaxMessages": "",
+        "properties": "{}",
+        "publicKeyPath": "",
+        "encryptionKey": "",
+        "cryptoFailureAction": "Default",
+        "chunkingEnabled": "",
+        "accessMode": "Default",
+        "x": 1930,
+        "y": 820,
+        "wires": [
+            []
+        ]
+    },
+    {
+        "id": "da449163c6411c8e",
+        "type": "pulsar-producer",
+        "z": "0f233d339bc86759",
+        "name": "Robot",
+        "clientNodeId": "b543d5bbd0241339",
+        "schemaNodeId": "",
+        "topic": "persistent://public/default/robot",
+        "topicTypedInput": "str",
+        "producerName": "",
+        "sendTimeoutMs": "",
+        "initialSequenceId": "",
+        "maxPendingMessages": "",
+        "maxPendingMessagesAcrossPartitions": "",
+        "blockIfQueueFull": "true",
+        "messageRoutingMode": "Default",
+        "hashingScheme": "Default",
+        "compressionType": "Default",
+        "batchingEnabled": "",
+        "batchingMaxPublishDelayMs": "",
+        "batchingMaxMessages": "",
+        "properties": "{}",
+        "publicKeyPath": "",
+        "encryptionKey": "",
+        "cryptoFailureAction": "Default",
+        "chunkingEnabled": "",
+        "accessMode": "Default",
+        "x": 1940,
+        "y": 860,
+        "wires": [
+            []
+        ]
+    },
+    {
+        "id": "993baa8d774d43b9",
+        "type": "pulsar-producer",
+        "z": "0f233d339bc86759",
+        "name": "Camera",
+        "clientNodeId": "b543d5bbd0241339",
+        "schemaNodeId": "",
+        "topic": "persistent://public/default/camera",
+        "topicTypedInput": "str",
+        "producerName": "",
+        "sendTimeoutMs": "",
+        "initialSequenceId": "",
+        "maxPendingMessages": "",
+        "maxPendingMessagesAcrossPartitions": "",
+        "blockIfQueueFull": "true",
+        "messageRoutingMode": "Default",
+        "hashingScheme": "Default",
+        "compressionType": "Default",
+        "batchingEnabled": "",
+        "batchingMaxPublishDelayMs": "",
+        "batchingMaxMessages": "",
+        "properties": "{}",
+        "publicKeyPath": "",
+        "encryptionKey": "",
+        "cryptoFailureAction": "Default",
+        "chunkingEnabled": "",
+        "accessMode": "Default",
+        "x": 1940,
+        "y": 900,
+        "wires": [
+            []
+        ]
+    },
+    {
+        "id": "73751b20bc7cad0a",
+        "type": "pulsar-producer",
+        "z": "0f233d339bc86759",
+        "name": "Smartwatch",
+        "clientNodeId": "b543d5bbd0241339",
+        "schemaNodeId": "",
+        "topic": "persistent://public/default/smartwatch",
+        "topicTypedInput": "str",
+        "producerName": "",
+        "sendTimeoutMs": "",
+        "initialSequenceId": "",
+        "maxPendingMessages": "",
+        "maxPendingMessagesAcrossPartitions": "",
+        "blockIfQueueFull": "true",
+        "messageRoutingMode": "Default",
+        "hashingScheme": "Default",
+        "compressionType": "Default",
+        "batchingEnabled": "",
+        "batchingMaxPublishDelayMs": "",
+        "batchingMaxMessages": "",
+        "properties": "{}",
+        "publicKeyPath": "",
+        "encryptionKey": "",
+        "cryptoFailureAction": "Default",
+        "chunkingEnabled": "",
+        "accessMode": "Default",
+        "x": 1940,
+        "y": 940,
+        "wires": [
+            []
+        ]
+    },
+    {
+        "id": "e3e6844aaa7614b6",
+        "type": "pulsar-producer",
+        "z": "0f233d339bc86759",
+        "name": "Labeler",
+        "clientNodeId": "b543d5bbd0241339",
+        "schemaNodeId": "",
+        "topic": "persistent://public/default/labeler",
+        "topicTypedInput": "str",
+        "producerName": "",
+        "sendTimeoutMs": "",
+        "initialSequenceId": "",
+        "maxPendingMessages": "",
+        "maxPendingMessagesAcrossPartitions": "",
+        "blockIfQueueFull": "true",
+        "messageRoutingMode": "Default",
+        "hashingScheme": "Default",
+        "compressionType": "Default",
+        "batchingEnabled": "",
+        "batchingMaxPublishDelayMs": "",
+        "batchingMaxMessages": "",
+        "properties": "{}",
+        "publicKeyPath": "",
+        "encryptionKey": "",
+        "cryptoFailureAction": "Default",
+        "chunkingEnabled": "",
+        "accessMode": "Default",
+        "x": 1930,
+        "y": 980,
+        "wires": [
+            []
+        ]
+    },
+    {
+        "id": "e305c18ecd82cd7f",
+        "type": "pulsar-producer",
+        "z": "0f233d339bc86759",
+        "name": "Pick Area",
+        "clientNodeId": "b543d5bbd0241339",
+        "schemaNodeId": "",
+        "topic": "persistent://public/default/pick-area",
+        "topicTypedInput": "str",
+        "producerName": "",
+        "sendTimeoutMs": "",
+        "initialSequenceId": "",
+        "maxPendingMessages": "",
+        "maxPendingMessagesAcrossPartitions": "",
+        "blockIfQueueFull": "true",
+        "messageRoutingMode": "Default",
+        "hashingScheme": "Default",
+        "compressionType": "Default",
+        "batchingEnabled": "",
+        "batchingMaxPublishDelayMs": "",
+        "batchingMaxMessages": "",
+        "properties": "{}",
+        "publicKeyPath": "",
+        "encryptionKey": "",
+        "cryptoFailureAction": "Default",
+        "chunkingEnabled": "",
+        "accessMode": "Default",
+        "x": 1940,
+        "y": 1020,
+        "wires": [
+            []
+        ]
+    },
+    {
+        "id": "4adaa7d3272424bf",
+        "type": "pulsar-producer",
+        "z": "0f233d339bc86759",
+        "name": "Scrap Area",
+        "clientNodeId": "b543d5bbd0241339",
+        "schemaNodeId": "",
+        "topic": "persistent://public/default/scrap-area",
+        "topicTypedInput": "str",
+        "producerName": "",
+        "sendTimeoutMs": "",
+        "initialSequenceId": "",
+        "maxPendingMessages": "",
+        "maxPendingMessagesAcrossPartitions": "",
+        "blockIfQueueFull": "true",
+        "messageRoutingMode": "Default",
+        "hashingScheme": "Default",
+        "compressionType": "Default",
+        "batchingEnabled": "",
+        "batchingMaxPublishDelayMs": "",
+        "batchingMaxMessages": "",
+        "properties": "{}",
+        "publicKeyPath": "",
+        "encryptionKey": "",
+        "cryptoFailureAction": "Default",
+        "chunkingEnabled": "",
+        "accessMode": "Default",
+        "x": 1940,
+        "y": 1060,
+        "wires": [
+            []
+        ]
+    },
+    {
+        "id": "a5f1e2e1916d07b2",
+        "type": "pulsar-producer",
+        "z": "0f233d339bc86759",
+        "name": "Load Package",
+        "clientNodeId": "b543d5bbd0241339",
+        "schemaNodeId": "",
+        "topic": "persistent://public/default/load-pallets",
+        "topicTypedInput": "str",
+        "producerName": "",
+        "sendTimeoutMs": "",
+        "initialSequenceId": "",
+        "maxPendingMessages": "",
+        "maxPendingMessagesAcrossPartitions": "",
+        "blockIfQueueFull": "true",
+        "messageRoutingMode": "Default",
+        "hashingScheme": "Default",
+        "compressionType": "Default",
+        "batchingEnabled": "",
+        "batchingMaxPublishDelayMs": "",
+        "batchingMaxMessages": "",
+        "properties": "{}",
+        "publicKeyPath": "",
+        "encryptionKey": "",
+        "cryptoFailureAction": "Default",
+        "chunkingEnabled": "",
+        "accessMode": "Default",
+        "x": 1940,
+        "y": 1100,
+        "wires": [
+            []
+        ]
+    },
+    {
+        "id": "2ad5fea60e5f075b",
+        "type": "http request",
+        "z": "0f233d339bc86759",
+        "name": "autopilot good_area",
+        "method": "POST",
+        "ret": "txt",
+        "paytoqs": "ignore",
+        "url": "http://autopilot:1880/good_area",
+        "tls": "",
+        "persist": false,
+        "proxy": "",
+        "insecureHTTPParser": false,
+        "authType": "",
+        "senderr": false,
+        "headers": [],
+        "x": 840,
+        "y": 1340,
+        "wires": [
+            []
+        ]
+    },
+    {
+        "id": "c49fba8fd9412571",
+        "type": "http request",
+        "z": "0f233d339bc86759",
+        "name": "autopilot scrap_area",
+        "method": "POST",
+        "ret": "txt",
+        "paytoqs": "ignore",
+        "url": "http://autopilot:1880/scrap_area",
+        "tls": "",
+        "persist": false,
+        "proxy": "",
+        "insecureHTTPParser": false,
+        "authType": "",
+        "senderr": false,
+        "headers": [],
+        "x": 840,
+        "y": 1400,
+        "wires": [
+            []
+        ]
+    },
+    {
+        "id": "2e92c25f9a7059a8",
+        "type": "http request",
+        "z": "0f233d339bc86759",
+        "name": "autopilot robot",
+        "method": "POST",
+        "ret": "txt",
+        "paytoqs": "ignore",
+        "url": "http://autopilot:1880/robot",
+        "tls": "",
+        "persist": false,
+        "proxy": "",
+        "insecureHTTPParser": false,
+        "authType": "",
+        "senderr": false,
+        "headers": [],
+        "x": 960,
+        "y": 700,
+        "wires": [
+            []
+        ]
+    },
+    {
+        "id": "7111f6cee4baf576",
+        "type": "http request",
+        "z": "0f233d339bc86759",
+        "name": "autopilot package",
+        "method": "POST",
+        "ret": "txt",
+        "paytoqs": "ignore",
+        "url": "http://autopilot:1880/package",
+        "tls": "",
+        "persist": false,
+        "proxy": "",
+        "insecureHTTPParser": false,
+        "authType": "",
+        "senderr": false,
+        "headers": [],
+        "x": 1170,
+        "y": 500,
+        "wires": [
+            []
+        ]
+    },
+    {
+        "id": "f83687f277546769",
+        "type": "http request",
+        "z": "0f233d339bc86759",
+        "name": "autopilot pallet",
+        "method": "POST",
+        "ret": "txt",
+        "paytoqs": "ignore",
+        "url": "http://autopilot:1880/pallet",
+        "tls": "",
+        "persist": false,
+        "proxy": "",
+        "insecureHTTPParser": false,
+        "authType": "",
+        "senderr": false,
+        "headers": [],
+        "x": 940,
+        "y": 1600,
+        "wires": [
+            []
+        ]
+    },
+    {
+        "id": "76c3e88b1fc38721",
+        "type": "link in",
+        "z": "9664e76a0a46d677",
+        "name": "link in 8",
+        "links": [
+            "1434bbee903fa4a5",
+            "1fce572147169fed",
+            "1fe2192b4eabe3dc",
+            "7e78bd26835f892f",
+            "8488ecf1ae41ba99",
+            "d356a14e831effed",
+            "de8f1d02b26d5f81",
+            "e89623727dd5e644"
+        ],
+        "x": 125,
+        "y": 60,
+        "wires": [
+            [
+                "39963af90e69aae5"
+            ]
+        ]
+    },
+    {
+        "id": "39963af90e69aae5",
+        "type": "function",
+        "z": "9664e76a0a46d677",
+        "name": "build_line_status_payload",
+        "func": "if (!global.get(\"line_status\")){\n    const line_status = {\n        initialized: true\n    }\n    global.set(\"line_status\", line_status)\n}\n\nconst eventLog = msg.eventLog || {};\nconst topic = msg.topic || 'unknown';\n\nconst eventData = {\n    case_id: eventLog.case_id,\n    activity: eventLog.activity,\n    machine: eventLog.machine,\n    ts_start: eventLog.ts_start,\n    ts_end: eventLog.ts_end,\n    duration_ms: eventLog.duration_ms,\n    attributes: eventLog.attributes || {}\n};\n\n\nconst line_status = global.get(\"line_status\")\nline_status[topic] = eventData\nglobal.set(\"line_status\", line_status)\n\nreturn;",
+        "outputs": 1,
+        "timeout": 0,
+        "noerr": 0,
+        "initialize": "",
+        "finalize": "",
+        "libs": [],
+        "x": 310,
+        "y": 60,
+        "wires": [
+            []
+        ]
+    },
+    {
+        "id": "715ecf8b99aa98e5",
+        "type": "http in",
+        "z": "9664e76a0a46d677",
+        "name": "GET /line",
+        "url": "/line",
+        "method": "get",
+        "upload": false,
+        "skipBodyParsing": false,
+        "swaggerDoc": "",
+        "x": 120,
+        "y": 180,
+        "wires": [
+            [
+                "cd9534149563307f"
+            ]
+        ]
+    },
+    {
+        "id": "cd9534149563307f",
+        "type": "function",
+        "z": "9664e76a0a46d677",
+        "name": "return line functioning",
+        "func": "\nvar line_payload = global.get('line_status') || {};\nvar cfg = global.get('config') || {};\n \nfunction safeDate(v) {\n  return v || null;\n}\n \nfunction nowMs() {\n  return Date.now();\n}\n \nfunction eventIsActive(event, pre, post) {\n  if (!event || !event.case_id || event.case_id === '---') return false;\n \n  var start = Date.parse(event.ts_start || '');\n  var end = Date.parse(event.ts_end || '');\n \n  if (isNaN(start) || isNaN(end)) return true;\n \n  var n = nowMs();\n  return n >= start - (pre || 0) && n <= end + (post || 0);\n}\n \nfunction toBoxDisplayId(id) {\n  if (!id) return id;\n  return String(id).replace(/^(PKG|PCK)-/, 'BOX-');\n}\n \nfunction normalizePackage(pkg, index, queueName, stage) {\n  return {\n    caseId: pkg.package_id || pkg.case_id || null,\n    packageId: pkg.package_id || pkg.case_id || null,\n    palletId: pkg.pallet_id || null,\n    type: 'assembled',\n    queue: queueName,\n    stage: stage,\n    index: index,\n \n    tsCreated: safeDate(pkg.ts_created),\n    tsLoadDone: safeDate(pkg.ts_load_done),\n    tsRobotStart: safeDate(pkg.ts_robot_start),\n    tsRobotDone: safeDate(pkg.ts_robot_done),\n    tsCameraStart: safeDate(pkg.ts_camera_start),\n    tsCameraDone: safeDate(pkg.ts_camera_done),\n    tsWatchStart: safeDate(pkg.ts_watch_start),\n    tsWatchDone: safeDate(pkg.ts_watch_done),\n    tsLabelStart: safeDate(pkg.ts_label_start),\n    tsLabelDone: safeDate(pkg.ts_label_done),\n \n    robotQualityPct: pkg.robot_quality_pct != null ? pkg.robot_quality_pct : null,\n    cameraQualityOk: pkg.camera_quality_ok != null ? pkg.camera_quality_ok : null,\n    watchQualityOk: pkg.watch_quality_ok != null ? pkg.watch_quality_ok : null,\n    labelQualityOk: pkg.label_quality_ok != null ? pkg.label_quality_ok : null,\n \n    outcome: pkg.outcome || null,\n    scrapReason: pkg.scrap_reason || null,\n    source: 'queue'\n  };\n}\n \nfunction normalizeBox(pkg, index) {\n  return {\n    caseId: pkg.package_id || pkg.case_id || null,\n    packageId: pkg.package_id || pkg.case_id || null,\n    type: 'box',\n    queue: 'q_load_out',\n    stage: 'loader_to_assembler',\n    index: index,\n \n    tsCreated: safeDate(pkg.ts_created),\n    tsLoadDone: safeDate(pkg.ts_load_done),\n \n    chargerSpeed: pkg.charger_speed != null ? pkg.charger_speed : null,\n    machineStatus: pkg.machine_status || null,\n \n    source: 'queue'\n  };\n}\n \nfunction normalizePallet(pallet, index) {\n  return {\n    caseId: pallet.pallet_id || pallet.case_id || null,\n    palletId: pallet.pallet_id || pallet.case_id || null,\n    type: 'pallet',\n    queue: 'q_pallet_out',\n    stage: 'loader_to_assembler',\n    index: index,\n \n    tsCreated: safeDate(pallet.ts_created),\n    tsLoadDone: safeDate(pallet.ts_load_done),\n \n    palletSpeed: pallet.pallet_speed != null ? pallet.pallet_speed : null,\n    machineStatus: pallet.machine_status || null,\n \n    source: 'queue'\n  };\n}\n \nfunction isRelevantLiveEvent(event, stationKey) {\n  if (!event || !event.case_id || event.case_id === '---') return false;\n \n  var start = Date.parse(event.ts_start || '');\n  var end = Date.parse(event.ts_end || '');\n \n  if (isNaN(start) || isNaN(end)) return true;\n \n  var now = Date.now();\n  var pre = stationKey === 'robot' ? 2000 : 4500;\n  var post = stationKey === 'labeler' ? 3500 : 5500;\n \n  if (now < start - pre) return false;\n  if (now > end + post) return false;\n \n  return true;\n}\n \nfunction normalizeLiveStationEvent(event, stationKey, stage) {\n  if (!isRelevantLiveEvent(event, stationKey)) return null;\n \n  var a = event.attributes || {};\n \n  return {\n    caseId: event.case_id,\n    packageId: event.case_id,\n    palletId: a.pallet_id || null,\n \n    type: 'assembled',\n    queue: 'line_status:' + stationKey,\n    stage: stage,\n    index: 0,\n \n    tsCreated: null,\n    tsLoadDone: null,\n \n    tsRobotStart: stationKey === 'robot' ? event.ts_start : null,\n    tsRobotDone: stationKey === 'robot' ? event.ts_end : null,\n \n    tsCameraStart: stationKey === 'camera' ? event.ts_start : null,\n    tsCameraDone: stationKey === 'camera' ? event.ts_end : null,\n \n    tsWatchStart: stationKey === 'smartwatch' ? event.ts_start : null,\n    tsWatchDone: stationKey === 'smartwatch' ? event.ts_end : null,\n \n    tsLabelStart: stationKey === 'labeler' ? event.ts_start : null,\n    tsLabelDone: stationKey === 'labeler' ? event.ts_end : null,\n \n    robotQualityPct: a.produced_quality_pct != null ? a.produced_quality_pct : null,\n    cameraQualityOk: stationKey === 'camera' ? a.quality_ok : null,\n    watchQualityOk: stationKey === 'smartwatch' ? a.quality_ok : null,\n    labelQualityOk: stationKey === 'labeler' ? a.quality_ok : null,\n \n    outcome: a.outcome || null,\n    scrapReason: a.scrap_reason || null,\n \n    source: 'line_status'\n  };\n}\n \nfunction normalizeLiveLoaderEvent(event, kind) {\n  if (!event || !event.case_id || event.case_id === '---') return null;\n \n  var a = event.attributes || {};\n \n  var rawId = event.case_id;\n  var displayId = kind === 'box' ? toBoxDisplayId(rawId) : rawId;\n \n  return {\n    caseId: displayId,\n    packageId: kind === 'box' ? rawId : null,\n    palletId: kind === 'pallet' ? rawId : null,\n \n    type: kind,\n    queue: kind === 'box'\n      ? 'line_status:load-package'\n      : 'line_status:load-pallets',\n \n    stage: 'loader_processing',\n    index: 0,\n \n    tsCreated: event.ts_start || null,\n    tsLoadDone: event.ts_end || null,\n \n    chargerSpeed: kind === 'box'\n      ? (a.charger_speed != null ? a.charger_speed : null)\n      : null,\n \n    palletSpeed: kind === 'pallet'\n      ? (a.pallet_speed != null ? a.pallet_speed : null)\n      : null,\n \n    machineStatus: a.machine_status || null,\n \n    source: 'line_status'\n  };\n}\n \n/* ==== QUEUES ==== */\n \nvar qLoad = global.get('q_load_out') || [];\nvar qPallet = global.get('q_pallet_out') || [];\nvar qRobot = global.get('q_robot_out') || [];\nvar qCamera = global.get('q_camera_out') || [];\nvar qWatch = global.get('q_watch_out') || [];\n \n/* ==== CONVEYORS ==== */\n \nvar conveyors = {\n  boxFeed: qLoad\n    .map((pkg, i) => normalizeBox(pkg, i))\n    .filter(x => x.caseId),\n \n  palletFeed: qPallet\n    .map((pallet, i) => normalizePallet(pallet, i))\n    .filter(x => x.caseId),\n \n  assembledOutput: qRobot\n    .map((pkg, i) => normalizePackage(pkg, i, 'q_robot_out', 'assembler_to_camera'))\n    .concat(qCamera.map((pkg, i) => normalizePackage(pkg, i, 'q_camera_out', 'camera_to_smartwatch')))\n    .concat(qWatch.map((pkg, i) => normalizePackage(pkg, i, 'q_watch_out', 'smartwatch_to_labeler')))\n    .filter(x => x.caseId)\n};\n \n/* ==== LIVE LOADERS ==== */\n \nvar liveBox = normalizeLiveLoaderEvent(line_payload['load-package'], 'box');\n \nif (liveBox && eventIsActive(line_payload['load-package'], 0, 750)) {\n  conveyors.boxFeed = conveyors.boxFeed.filter(\n    x => x.packageId !== liveBox.packageId\n  );\n  conveyors.boxFeed.push(liveBox);\n}\n \nvar livePallet = normalizeLiveLoaderEvent(line_payload['load-pallets'], 'pallet');\n \nif (livePallet && eventIsActive(line_payload['load-pallets'], 0, 750)) {\n  conveyors.palletFeed = conveyors.palletFeed.filter(\n    x => x.palletId !== livePallet.palletId\n  );\n  conveyors.palletFeed.push(livePallet);\n}\n \n/* ==== LIVE STATIONS ==== */\n \nvar live = [\n  normalizeLiveStationEvent(line_payload.robot, 'robot', 'robot_processing'),\n  normalizeLiveStationEvent(line_payload.camera, 'camera', 'camera_inspection'),\n  normalizeLiveStationEvent(line_payload.smartwatch, 'smartwatch', 'smartwatch_inspection'),\n  normalizeLiveStationEvent(line_payload.labeler, 'labeler', 'labeler_inspection')\n];\n \nfor (var i = 0; i < live.length; i++) {\n  var item = live[i];\n \n  if (item) {\n    conveyors.assembledOutput = conveyors.assembledOutput.filter(\n      x => x.caseId !== item.caseId\n    );\n \n    conveyors.assembledOutput.unshift(item);\n  }\n}\n \n/* ==== OUTPUT ==== */\n \nmsg.payload = Object.assign({}, line_payload, {\n  config: cfg,\n \n  queues: {\n    q_load_out: qLoad.length,\n    q_pallet_out: qPallet.length,\n    q_robot_out: qRobot.length,\n    q_camera_out: qCamera.length,\n    q_watch_out: qWatch.length\n  },\n \n  conveyors: conveyors,\n \n  snapshot: {\n    ts: new Date().toISOString(),\n    source: 'global_queues_plus_live_line_status_plus_live_loaders_box_prefix_prefer_live_loader',\n    maxQueueSize: cfg.max_queue_size || null\n  }\n});\n \nreturn msg;",
+        "outputs": 1,
+        "timeout": 0,
+        "noerr": 0,
+        "initialize": "",
+        "finalize": "",
+        "libs": [],
+        "x": 320,
+        "y": 180,
+        "wires": [
+            [
+                "6a8773a69875932f",
+                "87fdf178299f9366"
+            ]
+        ]
+    },
+    {
+        "id": "6a8773a69875932f",
+        "type": "http response",
+        "z": "9664e76a0a46d677",
+        "name": "",
+        "statusCode": "",
+        "headers": {},
+        "x": 510,
+        "y": 180,
+        "wires": []
+    },
+    {
+        "id": "87fdf178299f9366",
+        "type": "debug",
+        "z": "9664e76a0a46d677",
+        "name": "debug 14",
+        "active": false,
+        "tosidebar": true,
+        "console": false,
+        "tostatus": false,
+        "complete": "false",
+        "statusVal": "",
+        "statusType": "auto",
+        "x": 530,
+        "y": 120,
+        "wires": []
+    },
+    {
+        "id": "4b9b75b5e70a5244",
+        "type": "global-config",
+        "env": [],
+        "modules": {
+            "@ng-galien/node-red-pulsar": "1.2.0"
+        }
+    }
+]
