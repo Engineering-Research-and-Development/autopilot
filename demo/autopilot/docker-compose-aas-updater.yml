@@ -1,0 +1,44 @@
+# aas-updater Pulsar Function: built from ./aas-updater (Go source, tests run during the build),
+# then registered on the broker by this one-shot container, which exits when the function is running.
+# Re-run after changing the code: docker compose -f docker-compose-microservices.yml up -d --build aas-updater
+# Included by docker-compose-microservices.yml.
+services:
+  aas-updater:
+    build:
+      context: ./aas-updater
+      dockerfile_inline: |
+        FROM golang:1.25-alpine AS build
+        WORKDIR /src
+        COPY go.mod go.sum ./
+        RUN go mod download
+        COPY *.go ./
+        RUN go test ./... && CGO_ENABLED=0 go build -o /out/aas-updater .
+
+        FROM apachepulsar/pulsar:4.1.2
+        COPY --from=build /out/aas-updater /pulsar/function/aas-updater
+        COPY function-config.yaml /pulsar/function/function-config.yaml
+    image: autopilot/aas-updater:latest
+    command:
+      - bash
+      - -c
+      - |
+        admin="bin/pulsar-admin --admin-url http://broker:9553"
+        fn="--tenant public --namespace default --name aas-updater"
+        until $$admin functions list --tenant public --namespace default >/dev/null 2>&1; do
+          echo "waiting for the Pulsar functions worker..."; sleep 5
+        done
+        # failure history: kept 30 days / 1 GB even without a subscriber
+        $$admin topics create persistent://public/default/aas-errors 2>/dev/null || true
+        until $$admin topics set-retention persistent://public/default/aas-errors --time 30d --size 1G; do sleep 3; done
+        if $$admin functions get $$fn >/dev/null 2>&1; then action=update; else action=create; fi
+        $$admin functions $$action --go /pulsar/function/aas-updater \
+          --function-config-file /pulsar/function/function-config.yaml || exit 1
+        for i in $$(seq 1 60); do
+          if $$admin functions status $$fn | grep -Eq '"running" ?: ?true'; then echo "aas-updater is running"; exit 0; fi
+          echo "waiting for aas-updater to start..."; sleep 5
+        done
+        $$admin functions status $$fn; exit 1
+    depends_on:
+      broker:
+        condition: service_healthy
+    restart: "no"

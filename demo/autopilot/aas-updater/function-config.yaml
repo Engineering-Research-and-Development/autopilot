@@ -1,0 +1,34 @@
+tenant: "public"
+namespace: "default"
+name: "aas-updater"
+inputs:
+  - "load-package"
+  - "load-pallets"
+  - "robot"
+  - "camera"
+  - "smartwatch"
+  - "labeler"
+  - "pick-area"
+  - "scrap-area"
+runtime: GO
+autoAck: true
+parallelism: 1
+userConfig:
+  basyxUrl: "http://aas-env:8081"
+  # Autopilot Node-RED ingest API, called after BaSyx acked all updates of a message
+  autopilotUrl: "http://autopilot:1880"
+  # failed messages (stage, per-element errors, original message) are published here
+  errorTopic: "persistent://public/default/aas-errors"
+  # topics whose case_id is the machine's own id, written to this element as well
+  caseIdElement:
+    load-pallets: "PalletId"
+  # message "topic" field -> BaSyx submodel id to update
+  submodels:
+    load-package: "urn:factory-b:phase3:submodel:load-package"
+    load-pallets: "urn:factory-b:phase3:submodel:pallet-loader"
+    robot: "urn:factory-b:phase3:submodel:robot"
+    camera: "urn:factory-b:phase3:submodel:camera"
+    smartwatch: "urn:factory-b:phase3:submodel:smartwatch"
+    labeler: "urn:factory-b:phase3:submodel:labeler"
+    pick-area: "urn:factory-b:phase3:submodel:pick-area"
+    scrap-area: "urn:factory-b:phase3:submodel:scrap-area"

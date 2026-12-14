@@ -1,37 +1,46 @@
+#   docker compose -f docker-compose-microservices.yml up -d --build
+name: autopilot
+
+include:
+  - docker-compose-pulsar.yml
+  - docker-compose-basyx.yml
+  - docker-compose-aas-updater.yml
+
+# Node-RED with the Pulsar nodes the simulator flows use
+x-node-red: &node-red
+  build:
+    context: .
+    dockerfile_inline: |
+      FROM nodered/node-red:4.1.5
+      RUN npm install --no-fund --no-audit --no-update-notifier @ng-galien/node-red-pulsar@1.2.0
+  image: autopilot/node-red-pulsar:4.1.5
+  user: "0:0"
+  environment:
+    - TZ=Europe/Amsterdam
+  # first start only: copy the repo's flows into the data folder; later edits and deploys stay in the data folder
+  entrypoint: ["sh", "-c", "[ -f /data/flows.json ] || cp /seed/flows.json /data/flows.json; exec ./entrypoint.sh"]
+
 services:
   simulator:
-    image: nodered/node-red:latest
-    user: "0:0"
-    environment:
-      - TZ=Europe/Amsterdam
+    <<: *node-red
     ports:
       - "1881:1880"
-    networks:
-      - node-red-net
     volumes:
       - ./simulator_data:/data
-      
-      
+      - ./Simulator_flows.json:/seed/flows.json:ro
+    depends_on:
+      broker:
+        condition: service_healthy   # its Pulsar producers are created once, at start, and never retried
+
   autopilot:
-    image: nodered/node-red:latest
-    user: "0:0"
-    environment:
-      - TZ=Europe/Amsterdam
+    <<: *node-red
     ports:
       - "1880:1880"
-    networks:
-      - node-red-net
     volumes:
       - ./autopilot_data:/data
-      
+      - ./Autopilot_flows.json:/seed/flows.json:ro
 
   speed_prediction:
     image: ghcr.io/emiliocimino/autopilotmlservice:v0.1.1
-    container_name: speed_prediction
     ports:
-      - 8010:8010
-    networks: 
-      - node-red-net
-
-networks:
-  node-red-net:
+      - "8010:8010"
