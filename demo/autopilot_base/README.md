@@ -20,7 +20,6 @@ flowchart LR
     end
 
     ML["speed_prediction (FastAPI-style service, :8010)"]
-    PUL[("Apache Pulsar (external)")]
 
     GOOD -- "POST /good_area" --> AN
     SCRAP -- "POST /scrap_area" --> AN
@@ -56,7 +55,6 @@ All services share the Docker network `node-red-net`, so containers reach each o
    docker compose -f docker-compose-microservices.yml up -d
    ```
    Node-RED data is persisted in `./simulator_data` and `./autopilot_data`.
-2. Install the Pulsar palette in **both** Node-RED instances (Menu > Manage palette > Install): `@ng-galien/node-red-pulsar` version `1.2.0`.
 3. Import the flows (Menu > Import) and deploy:
    - `http://localhost:1881`: import `Simulator_flows.json`
    - `http://localhost:1880`: import `Autopilot_flows.json`
@@ -97,7 +95,7 @@ Each stage hands pieces to the next one through a queue kept in Node-RED global 
 |---|---|---|---|
 | GET | `/status` | - | Summary, rates, machine states, queues, config |
 | GET | `/line` | - | Snapshot for the UI: last event per machine, queues, conveyor contents |
-| POST | `/config` | `{load_speed, pallet_speed, robot_speed, max_queue_size, ready_packages, pulsar_url}` | Update configuration (all fields optional) |
+| POST | `/config` | `{load_speed, pallet_speed, robot_speed, max_queue_size, ready_packages}` | Update configuration (all fields optional) |
 | POST | `/robot/speed` | `{"speed": n}` | Set robot speed (1 to 20) |
 | POST | `/load/speed` | `{"speed": n}` | Set package loader speed |
 | POST | `/pallet/speed` | `{"speed": n}` | Set pallet loader speed |
@@ -109,7 +107,6 @@ Each stage hands pieces to the next one through a queue kept in Node-RED global 
 
 ### Outputs
 
-- **Pulsar topics** (`persistent://public/default/<topic>`): `load-package`, `load-pallets`, `robot`, `camera`, `smartwatch`, `labeler`, `pick-area`, `scrap-area`. Each message carries an event-log record (`case_id`, `activity`, `machine`, `ts_start`, `ts_end`, `duration_ms`, `attributes`).
 - **HTTP pushes to the autopilot**: `/good_area`, `/scrap_area`, `/robot`, `/package`, `/pallet`.
 
 ## Autopilot
@@ -159,16 +156,7 @@ Analysis endpoints:
 3. Increase the loader speed above the robot speed to see queues fill and the robot become `blocked`, then read the Block Analysis advice.
 4. Enable the **Autopilot** toggle and watch the speeds being corrected without manual input.
 
-## Known issues and notes
 
-Items found while reviewing the flows. Worth fixing before sharing or deploying beyond a local demo.
-
-1. **Credentials in the flows.** Both flow files contain the Pulsar broker address and a JWT admin token in clear text. Rotate the token and move it to Node-RED credentials or environment variables before publishing the repository.
-2. **Missing `/reset` on the autopilot.** The dashboard "Reset line" button posts to `/reset` and `/analysis/package/reset` on the autopilot, but only the second endpoint exists there. Add a proxy to `http://simulator:1880/reset`, as already done for `/robot/speed` and `/load/speed`.
-3. **Stray line in the UI template.** `const base_url = "http://localhost:1880"` sits between `</div>` and `<script>` in the dashboard template, so it is rendered as visible text. Remove it.
-4. **Random speed injector with an external host.** The simulator tab "Cycle Speeds" inject runs every 300 s and posts a random pallet speed to `http://nodered.sicuro.duckdns.org/pallet/speed`. Disable it or point it to `http://localhost:1880` for a self-contained demo. Two sibling request nodes (robot and charger) are not wired.
-5. **ML dataset export is not wired.** The "Build ML Dataset" section (CSV writer to `/data/ml_dataframe.csv`) has link-in nodes without sources, so no data is collected.
-6. **`/packages/refill` has no effect on the loader.** It updates a global variable, while the loader reads `ready_packages` from the `config` object. The loader also never starves on zero packages.
 7. **Unused delay node.** In the Planning tab, `prepare_conflict_map` feeds a rate-limit delay node with no output.
 8. **Base URL values.** The autopilot `BASE_URL` (`http://localhost:1880`) is used by the browser and by internal requests, so it must be changed together with the port mapping. The simulator sets `base_url` to `http://localhost:1881` but does not use it.
 9. **Floating images.** `latest` tags for the Node-RED images make runs non-reproducible. Consider pinning a version.
