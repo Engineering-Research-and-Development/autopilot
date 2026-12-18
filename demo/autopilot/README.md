@@ -17,6 +17,7 @@ flowchart LR
 
         BSX("<b>Eclipse BaSyx</b><br/>AAS Environment")
         ERR[("<b>aas-errors</b><br/>Pulsar topic")]
+        STU("<b>AAS Studio</b><br/>model editor")
 
         subgraph control["Autopilot"]
             AP("<b>Autopilot flows</b><br/>Node-RED")
@@ -34,13 +35,14 @@ flowchart LR
     AP -- "<b>5</b>  set speeds" --> SIM
     %% invisible anchor outside the canvas: keeps the canvas in the main left-to-right layout
     PAD[" "] ~~~ SIM
+    BSX <-. "pull · publish edits" .-> STU
 
     classDef plain fill:#FFFFFF,stroke:#CBD5E1,stroke-width:1px,color:#0F172A
     classDef hero fill:#0F172A,stroke:#0F172A,stroke-width:1px,color:#FFFFFF
     classDef quiet fill:#FFFFFF,stroke:#CBD5E1,stroke-width:1px,stroke-dasharray:4 3,color:#64748B
     class SIM,TOP,BSX,AP,ML plain
     class FN hero
-    class ERR quiet
+    class ERR,STU quiet
 
     %% white canvas keeps the arrows visible in dark mode; sections get a clear border
     style canvas fill:#FFFFFF,stroke:#E2E8F0,stroke-width:1px
@@ -53,6 +55,7 @@ flowchart LR
     linkStyle 5 stroke:#94A3B8,stroke-width:1px
     linkStyle 6 stroke:#94A3B8,stroke-width:1px
     linkStyle 7 stroke:#64748B,stroke-width:1.25px
+    linkStyle 9 stroke:#64748B,stroke-width:1.25px,stroke-dasharray:4 3
 ```
 
 1. **Publish.** The simulator publishes one event per machine cycle on that machine's topic (`robot`, `load-package`, `load-pallets`, `camera`, `smartwatch`, `labeler`, `pick-area`, `scrap-area`).
@@ -62,6 +65,8 @@ flowchart LR
 5. **Set speeds.** Autopilot analyses the line, asks `speed_prediction` for a suggested speed, and sends speed commands back to the simulator.
 
 If anything fails, the event is **not** forwarded: it goes to topic `aas-errors`, with the error and the original message.
+
+Next to the loop, [AAS Studio](#edit-the-models-with-aas-studio) can pull a shell from BaSyx, edit it, and publish the changes back without stopping the line.
 
 ## Requirements
 
@@ -117,11 +122,34 @@ BaSyx starts with all the models of [`Asset_Administration_Shells_models/v3_mode
 | Labeler | `urn:factory-b:phase3:submodel:labeler` | `labeler` |
 | PackagingLinePhase3 | `urn:factory-b:phase3:submodel:pick-area`, `...:scrap-area` | `pick-area`, `scrap-area` |
 
-BaSyx runs in memory: a restart reloads the models and the values start empty again. After changing a model file, run `docker compose -f docker-compose-microservices.yml restart aas-env`.
+BaSyx runs in memory: a restart reloads the models and the values start empty again. After changing a model file, restart BaSyx together with its registries (restarting only `aas-env` makes it crash-loop):
+
+```bash
+docker compose -f docker-compose-microservices.yml restart aas-registry sm-registry aas-discovery aas-env
+```
 
 To keep values across restarts, give BaSyx a MongoDB: add a `mongo` service, and on `aas-env` set `BASYX_BACKEND: MongoDB` and `SPRING_MONGODB_URI`. [`v2_modeling/docker-compose.yaml`](../../Asset_Administration_Shells_models/v2_modeling/docker-compose.yaml) has a working example, including the MongoDB registries. With MongoDB, BaSyx replaces a stored submodel from a model file only when that file's `administration.revision` is higher.
 
 Using another BaSyx? Upload the JSON files from `v3_modeling` to it, and set `basyxUrl` in `aas-updater/function-config.yaml`.
+
+## Edit the models with AAS Studio
+
+[AAS Studio](https://github.com/eng-identikit/aas-studio-react) is a web editor for AAS with git-like versioning. It pulls a shell from BaSyx, you edit it, and it publishes the changes back while the line keeps running. Only the submodels you changed are sent; values written by aas-updater stay live; nothing is deleted.
+
+Set up the [frontend](https://github.com/eng-identikit/aas-studio-react) and the [API](https://github.com/eng-identikit/aas-studio-api) (with MariaDB and Redis) as their READMEs describe. For this demo:
+
+- run the frontend with `npm run dev` on port 5173: the API only accepts that origin;
+- the API calls BaSyx, so run it where `http://localhost:8081` is reachable, and add `AAS_REMOTE_ALLOWLIST=localhost` to its `.env`;
+- sign in with the test account from the API's `schema/init.sql` (`admin@aas-studio.local` / `password`).
+
+Then:
+
+1. *Gateway* › connect to `http://localhost:8081` › import a shell, e.g. RobotComau.
+2. Edit it: a value in Nameplate, a description in OperationalData, ...
+3. Side menu › *Publish to server* › `http://localhost:8081`. Leave *Keep live values on the server* on.
+4. In the BaSyx UI the edits are there, and OperationalData keeps changing.
+
+Published edits last until BaSyx restarts (see [AAS models](#aas-models)).
 
 ## The aas-updater function
 
